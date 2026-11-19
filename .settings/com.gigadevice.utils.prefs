@@ -1,0 +1,14 @@
+eclipse.preferences.version=1
+ldfile.code.location=FLASH
+ldfile.envm.Origin=
+ldfile.envm.length=
+ldfile.flash.Origin=0x08000000
+ldfile.flash.length=4096
+ldfile.ram.Origin=0x20000000
+ldfile.ram.length=1024
+ldfile.src.path=C\:\\Program Files\\GD32EB_v1.5.11_Rel\\GD32EB\\plugins\\com.gigadevice.resources_1.0.0.202607240330\\Firmware\\GD32F527\\gd32f527_flash.ld
+ldfile.stack.Origin=0x20001000
+ldfile.stack.length=1
+ldfile.target.path=C\:\\Users\\zhankuan.wu1\\Desktop\\code\\gd32f527zmt7\\ldscripts\\gd32f527_flash.ld
+mcu.target=GD32F527ZMT7
+mcu.target.svd=GD32F527.svd

@@ -99,7 +99,8 @@ Zerobss:
   bl __libc_init_array
 /*Call the main function */
   bl  main
-  bx lr
+.Lmain_returned:
+  b .Lmain_returned
 .size  Reset_Handler, .-Reset_Handler
 
   .section .text.Default_Handler,"ax",%progbits

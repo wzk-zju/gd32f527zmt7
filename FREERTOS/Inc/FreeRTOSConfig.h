@@ -67,7 +67,7 @@ extern uint32_t SystemCoreClock;
 #define configSUPPORT_DYNAMIC_ALLOCATION              (1U)
 #define configCPU_CLOCK_HZ                            ((unsigned long)SystemCoreClock)
 #define configTICK_RATE_HZ                            ((TickType_t)1000)
-#define configTOTAL_HEAP_SIZE                         ((size_t)4096)
+#define configTOTAL_HEAP_SIZE                         ((size_t)(12U * 1024U))
 #define configMAX_PRIORITIES                          (8U)
 #define configMAX_TASK_NAME_LEN                       (16U)
 #define configMINIMAL_STACK_SIZE                      ((uint16_t)130)

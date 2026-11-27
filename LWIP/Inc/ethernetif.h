@@ -38,13 +38,12 @@
 /* user code [External Constants] end */
 
 /* External Variables */
-extern xSemaphoreHandle g_rx_semaphore;
+extern SemaphoreHandle_t g_rx_semaphore;
 /* user code [External Variables] begin */
 
 /* user code [External Variables] end */
 
 err_t ethernetif_init(struct netif *netif);
-void ethernetif_input( void * pvParameters );
 
 /* user code [Public Functions] begin */
 

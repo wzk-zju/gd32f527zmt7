@@ -34,172 +34,104 @@ ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSI
 OF SUCH DAMAGE.
 */
 
-/* External Includes*/
-#include "lwip/mem.h"
-#include "lwip/memp.h"
-#include "lwip/dhcp.h"
-#include "ethernetif.h"
-#include "main.h"
-#include "netconf.h"
-#include "tcpip.h"
-#include <stdio.h>
-#include "lwip/errno.h"
-#include "queue.h"
 #include "gd32f527_init.h"
-/* user code [External Includes] begin */
+#include "ethernetif.h"
+#include "netconf.h"
+#include "lwip/dhcp.h"
+#include "lwip/tcpip.h"
+#include <stdbool.h>
+#include <stdio.h>
 
-/* user code [External Includes] end */
+#define DHCP_TRIES_MAX_TIMES 4U
+#define LINK_POLL_MS         250U
 
-/* Private Type Definitions */
-/* user code [Private Type Definitions] begin */
-
-/* user code [Private Type Definitions] end */
-
-/* Private Macros */
-#define DHCP_TRIES_MAX_TIMES       4
-/* user code [Private Macros] begin */
-
-/* user code [Private Macros] end */
-
-/* Private Constants */
-/* user code [Private Constants] begin */
-
-/* user code [Private Constants] end */
-
-/* Private Variables */
 struct netif g_mynetif;
+static bool dhcp_pending;
 
-typedef enum
+static void use_static_address(struct netif *netif)
 {
-    DHCP_ADDR_NONE = 0U,
-    DHCP_ADDR_BEGIN,
-    DHCP_ADDR_GOT,
-    DHCP_ADDR_FAIL
-}dhcp_addr_status_enum;
+    ip4_addr_t ipaddr, netmask, gw;
 
-dhcp_addr_status_enum dhcp_state = DHCP_ADDR_NONE;
-
-int errno;
-/* user code [Private Variables] begin */
-
-/* user code [Private Variables] end */
-
-/* Private Function Declaration */
-/* user code [Private Function Declaration] begin */
-
-/* user code [Private Function Declaration] end */
-
-/* Extern Variables */
-/* user code [Extern Variables] begin */
-
-/* user code [Extern Variables] end */
-
-/*!
-    \brief      initializes the LwIP stack
-    \param[in]  none
-    \param[out] none
-    \retval     none
-*/
-void lwip_stack_init(void)
-{
-    ip_addr_t gd_ipaddr;
-    ip_addr_t gd_netmask;
-    ip_addr_t gd_gw;
-
-    /* create tcp_ip stack thread */
-    tcpip_init(NULL, NULL);
-
-    gd_ipaddr.addr = 0;
-    gd_netmask.addr = 0;
-    gd_gw.addr = 0;
-
-    /* - netif_add(struct netif *netif, ip_addr_t *ipaddr,
-                   ip_addr_t *netmask, ip_addr_t *gw,
-                   void *state, err_t (* init)(struct netif *netif),
-                   err_t (* input)(struct pbuf *p, struct netif *netif))
-
-     Adds your network interface to the netif_list. Allocate a struct
-    netif and pass a pointer to this structure as the first argument.
-    Give pointers to cleared ip_addr structures when using DHCP,
-    or fill them with sane numbers otherwise. The state pointer may be NULL.
-
-    The init function pointer must point to a initialization function for
-    your ethernet netif interface. The following code illustrates it's use.*/
-
-    /* add a new network interface */
-    netif_add(&g_mynetif, &gd_ipaddr, &gd_netmask, &gd_gw, NULL, &ethernetif_init, &tcpip_input);
-
-    /* set a default network interface */
-    netif_set_default(&g_mynetif);
-
-    /* set a callback when interface is up/down */
-    netif_set_status_callback(&g_mynetif, lwip_netif_status_callback);
-
-    /* set the flag of netif as NETIF_FLAG_LINK_UP */
-    netif_set_link_up(&g_mynetif);
-
-    /* bring an interface up and set the flag of netif as NETIF_FLAG_UP */
-    netif_set_up(&g_mynetif);
+    IP4_ADDR(&ipaddr, BOARD_IP_ADDR0, BOARD_IP_ADDR1, BOARD_IP_ADDR2, BOARD_IP_ADDR3);
+    IP4_ADDR(&netmask, BOARD_NETMASK_ADDR0, BOARD_NETMASK_ADDR1, BOARD_NETMASK_ADDR2, BOARD_NETMASK_ADDR3);
+    IP4_ADDR(&gw, BOARD_GW_ADDR0, BOARD_GW_ADDR1, BOARD_GW_ADDR2, BOARD_GW_ADDR3);
+    netif_set_addr(netif, &ipaddr, &netmask, &gw);
 }
 
-/*!
-    \brief      dhcp_task
-    \param[in]  none
-    \param[out] none
-    \retval     none
-*/
-void dhcp_task(void * pvParameters)
+static void dhcp_check(struct netif *netif)
 {
-    ip_addr_t gd_ipaddr;
-    ip_addr_t gd_netmask;
-    ip_addr_t gd_gw;
-    ip_addr_t ip_address = {0};
+    const ip4_addr_t *ipaddr = netif_ip4_addr(netif);
 
-    struct dhcp *dhcp_client;
-
-    dhcp_client = netif_dhcp_data(&g_mynetif);
-
-    for(;;){
-        switch(dhcp_state){
-        case DHCP_ADDR_NONE:
-            dhcp_start(&g_mynetif);
-            /* IP address should be set to 0 every time we want to assign a new DHCP address*/
-            ip_address.addr = 0;
-            dhcp_state = DHCP_ADDR_BEGIN;
-            break;
-
-        case DHCP_ADDR_BEGIN:
-            /* got the IP address */
-            ip_address.addr = g_mynetif.ip_addr.addr;
-
-            if(0 != ip_address.addr){
-                dhcp_state = DHCP_ADDR_GOT;
-                printf("\r\nDHCP -- eval board ip address: %d.%d.%d.%d \r\n", ip4_addr1_16(&ip_address), \
-                        ip4_addr2_16(&ip_address), ip4_addr3_16(&ip_address), ip4_addr4_16(&ip_address));
-            }else{
-                /* DHCP timeout */
-                dhcp_client = netif_dhcp_data(&g_mynetif);
-                if(dhcp_client->tries > DHCP_TRIES_MAX_TIMES){
-                    dhcp_state = DHCP_ADDR_FAIL;
-                    /* stop DHCP */
-                    dhcp_stop(&g_mynetif);
-
-                /* use static address as IP address */
-                IP4_ADDR(&gd_ipaddr, BOARD_IP_ADDR0, BOARD_IP_ADDR1, BOARD_IP_ADDR2, BOARD_IP_ADDR3);
-                IP4_ADDR(&gd_netmask, BOARD_NETMASK_ADDR0, BOARD_NETMASK_ADDR1, BOARD_NETMASK_ADDR2, BOARD_NETMASK_ADDR3);
-                IP4_ADDR(&gd_gw, BOARD_GW_ADDR0, BOARD_GW_ADDR1, BOARD_GW_ADDR2, BOARD_GW_ADDR3);
-                netif_set_addr(&g_mynetif, &gd_ipaddr, &gd_netmask, &gd_gw);
-                }
-            }
-            break;
-
-        default:
-            break;
-        }
-
-        /* wait 250 ms */
-        vTaskDelay(250);
+    if (!ip4_addr_isany(ipaddr)) {
+        dhcp_pending = false;
+        printf("\r\nDHCP -- eval board ip address: %d.%d.%d.%d \r\n",
+               ip4_addr1_16(ipaddr), ip4_addr2_16(ipaddr),
+               ip4_addr3_16(ipaddr), ip4_addr4_16(ipaddr));
+        return;
     }
+
+    if (netif_dhcp_data(netif)->tries > DHCP_TRIES_MAX_TIMES) {
+        dhcp_pending = false;
+        dhcp_stop(netif);
+        use_static_address(netif);
+    }
+}
+
+static void phy_link_poll(void *arg)
+{
+    struct netif *netif = arg;
+    enet_mediamode_enum mode;
+    const uint32_t mac_mode_bits = ENET_MAC_CFG_SPD | ENET_MAC_CFG_DPM;
+
+    if (msd_enet_link_mode_get(&mode) != SUCCESS) {
+        if (netif_is_link_up(netif)) {
+            netif_set_link_down(netif);
+            enet_disable();
+        }
+        g_enet_status = MSD_ENET_LINK_DOWN;
+    } else {
+        if (!netif_is_link_up(netif) || (ENET_MAC_CFG & mac_mode_bits) != (uint32_t)mode) {
+            if (netif_is_link_up(netif)) {
+                netif_set_link_down(netif);
+                enet_disable();
+            }
+            ENET_MAC_CFG = (ENET_MAC_CFG & ~mac_mode_bits) | (uint32_t)mode;
+            enet_enable();
+            netif_set_link_up(netif);
+        }
+        g_enet_status = MSD_ENET_RUNNING;
+        if (dhcp_pending) {
+            dhcp_check(netif);
+        }
+    }
+    sys_timeout(LINK_POLL_MS, phy_link_poll, netif);
+}
+
+static void lwip_netif_setup(void *arg)
+{
+    struct netif *netif = arg;
+
+    /* Set up the interface and DHCP from the lwIP TCP/IP thread. */
+    if (netif_add(netif, IP4_ADDR_ANY4, IP4_ADDR_ANY4, IP4_ADDR_ANY4,
+                  NULL, ethernetif_init, tcpip_input) == NULL) {
+        g_enet_status = MSD_ENET_NETIF_FAILED;
+        return;
+    }
+
+    netif_set_default(netif);
+    netif_set_status_callback(netif, lwip_netif_status_callback);
+    netif_set_up(netif);
+
+    dhcp_pending = (dhcp_start(netif) == ERR_OK);
+    if (!dhcp_pending) {
+        use_static_address(netif);
+    }
+    phy_link_poll(netif);
+}
+
+void lwip_stack_init(void)
+{
+    tcpip_init(lwip_netif_setup, &g_mynetif);
 }
 
 /*!

@@ -90,6 +90,7 @@ static const uint16_t enet_reg_tab[] = {
 
 /* initialize ENET peripheral with generally concerned parameters, call it by enet_init() */
 static void enet_default_init(void);
+static void enet_apply_config(uint32_t media, enet_chksumconf_enum checksum, enet_frmrecept_enum recept);
 #ifndef USE_DELAY
 /* insert a delay time */
 static void enet_delay(uint32_t ncount);
@@ -330,7 +331,6 @@ void enet_initpara_config(enet_option_enum option, uint32_t para)
 */
 ErrStatus enet_init(enet_mediamode_enum mediamode, enet_chksumconf_enum checksum, enet_frmrecept_enum recept)
 {
-    uint32_t reg_value = 0U, reg_temp = 0U, temp = 0U;
     uint32_t media_temp = 0U;
     uint32_t timeout = 0U;
     uint16_t phy_value = 0U;
@@ -409,11 +409,24 @@ ErrStatus enet_init(enet_mediamode_enum mediamode, enet_chksumconf_enum checksum
         /* PHY configuration need some time */
         _ENET_DELAY_(PHY_CONFIGDELAY);
     }
-    /* after configuring the PHY, use mediamode to configure registers */
+    enet_apply_config(media_temp, checksum, recept);
+    return SUCCESS;
+}
+
+void enet_mac_init(enet_mediamode_enum mediamode, enet_chksumconf_enum checksum, enet_frmrecept_enum recept)
+{
+    enet_default_init();
+    enet_apply_config((uint32_t)mediamode, checksum, recept);
+}
+
+static void enet_apply_config(uint32_t media, enet_chksumconf_enum checksum, enet_frmrecept_enum recept)
+{
+    uint32_t reg_value, reg_temp, temp;
+
     reg_value = ENET_MAC_CFG;
     /* configure ENET_MAC_CFG register */
     reg_value &= (~(ENET_MAC_CFG_SPD | ENET_MAC_CFG_DPM | ENET_MAC_CFG_LBM));
-    reg_value |= media_temp;
+    reg_value |= media;
     ENET_MAC_CFG = reg_value;
 
 
@@ -610,8 +623,6 @@ ErrStatus enet_init(enet_mediamode_enum mediamode, enet_chksumconf_enum checksum
         ENET_MAC_CFG = reg_value;
     }
 
-    enet_state = SUCCESS;
-    return enet_state;
 }
 
 /*!
@@ -1537,12 +1548,10 @@ void enet_address_filter_config(enet_macaddress_enum mac_addr, uint32_t addr_mas
     \param[out] none
     \retval     ErrStatus: SUCCESS or ERROR
 */
-ErrStatus enet_phy_config(void)
+ErrStatus enet_mdc_config(void)
 {
     uint32_t ahbclk;
     uint32_t reg;
-    uint16_t phy_value;
-    ErrStatus enet_state = ERROR;
 
     /* clear the previous MDC clock */
     reg = ENET_MAC_PHY_CTL;
@@ -1563,9 +1572,20 @@ ErrStatus enet_phy_config(void)
     } else if((ENET_RANGE(ahbclk, 150000000U, 200000000U)) || (200000000U == ahbclk)) {
         reg |= ENET_MDC_HCLK_DIV102;
     } else {
-        return enet_state;
+        return ERROR;
     }
     ENET_MAC_PHY_CTL = reg;
+    return SUCCESS;
+}
+
+ErrStatus enet_phy_config(void)
+{
+    uint16_t phy_value;
+    ErrStatus enet_state = ERROR;
+
+    if (enet_mdc_config() != SUCCESS) {
+        return enet_state;
+    }
 
     /* reset PHY */
     phy_value = PHY_RESET;

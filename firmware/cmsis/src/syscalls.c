@@ -46,9 +46,6 @@ OF SUCH DAMAGE.
 #include <unistd.h>
 #include <sys/wait.h>
 
-#undef errno
-extern int errno;
-
 extern int __io_putchar(int ch) __attribute__((weak));
 extern int __io_getchar(void) __attribute__((weak));
 
@@ -104,6 +101,11 @@ int _write(int file, char *ptr, int len)
 {
     int DataIdx;
 
+    if (__io_putchar == NULL) {
+        errno = ENOSYS;
+        return -1;
+    }
+
     for(DataIdx = 0; DataIdx < len; DataIdx++) {
         __io_putchar(*ptr++);
     }
@@ -134,6 +136,11 @@ int _lseek(int file, int ptr, int dir)
 int _read(int file, char *ptr, int len)
 {
     int DataIdx;
+
+    if (__io_getchar == NULL) {
+        errno = ENOSYS;
+        return -1;
+    }
 
     for(DataIdx = 0; DataIdx < len; DataIdx++) {
         *ptr++ = __io_getchar();

@@ -66,7 +66,6 @@ void lwip_frame_recv(void);
 void lwip_dhcp_address_get(void);
 void lwip_netif_status_callback(struct netif *netif);
 void lwip_timeouts_check(__IO uint32_t curtime);
-void dhcp_task(void * pvParameters);
 
 /* user code [Public Functions] begin */
 

@@ -275,10 +275,10 @@ void ENET_IRQHandler(void)
 
     /* user code [ENET_IRQn local 0] end */
 
-    BaseType_t xHigherPriorityTaskWoken = pdFALSE;
+    portBASE_TYPE xHigherPriorityTaskWoken = pdFALSE;
 
     /* frame received */
-    if(SET == enet_interrupt_flag_get(ENET_DMA_INT_FLAG_RS) && g_rx_semaphore != NULL) {
+    if(SET == enet_interrupt_flag_get(ENET_DMA_INT_FLAG_RS)) {
         /* give the semaphore to wakeup LwIP task */
         xSemaphoreGiveFromISR(g_rx_semaphore, &xHigherPriorityTaskWoken);
     }

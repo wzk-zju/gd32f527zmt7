@@ -54,7 +54,7 @@ OF SUCH DAMAGE.
 /* SYS_LIGHTWEIGHT_PROT==1: if you want inter-task protection
    for certain critical regions during buffer allocation,
    deallocation and memory allocation and deallocation */
-#define SYS_LIGHTWEIGHT_PROT              1
+#define SYS_LIGHTWEIGHT_PROT              0
 
 /*  memory parameter  */
 /* should be set to the alignment of the CPU for which lwIP is compiled.
@@ -149,13 +149,31 @@ OF SUCH DAMAGE.
 /* set to 1 to enable receive timeout for sockets/netconns and SO_RCVTIMEO processing */
 #define LWIP_SO_RCVTIMEO                  1
 
+/* checksum options */
+/* computing and verifying the IP, UDP, TCP and ICMP checksums by hardware */
+#define CHECKSUM_BY_HARDWARE
+
+/* CHECKSUM_GEN_IP==0: generate checksums by hardware for outgoing IP packets.*/
+#define CHECKSUM_GEN_IP                   0
+/* CHECKSUM_GEN_UDP==0: generate checksums by hardware for outgoing UDP packets.*/
+#define CHECKSUM_GEN_UDP                  0
+/* CHECKSUM_GEN_TCP==0: generate checksums by hardware for outgoing TCP packets.*/
+#define CHECKSUM_GEN_TCP                  0
+/* CHECKSUM_CHECK_IP==0: check checksums by hardware for incoming IP packets.*/
+#define CHECKSUM_CHECK_IP                 0
+/* CHECKSUM_CHECK_UDP==0: check checksums by hardware for incoming UDP packets.*/
+#define CHECKSUM_CHECK_UDP                0
+/* CHECKSUM_CHECK_TCP==0: check checksums by hardware for incoming TCP packets.*/
+#define CHECKSUM_CHECK_TCP                0
+#define CHECKSUM_GEN_ICMP                 0
+
 /*
    ------------------------------------------------
    ---------- FreeRTOS options Function -----------
    ------------------------------------------------
 */
 #define TCPIP_THREAD_NAME                 "TCP/IP"
-#define TCPIP_THREAD_STACKSIZE            2048
+#define TCPIP_THREAD_STACKSIZE            1000
 #define TCPIP_MBOX_SIZE                   5
 #define DEFAULT_THREAD_STACKSIZE          500
 #define TCPIP_THREAD_PRIO                 6
@@ -166,6 +184,8 @@ OF SUCH DAMAGE.
 #define LWIP_FREERTOS_CHECK_CORE_LOCKING  1
 
 /* user code [Shared Macros] begin */
+
+#include "../../src/app/app_lwip_options.h"
 
 /* user code [Shared Macros] end */
 

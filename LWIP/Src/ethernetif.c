@@ -37,7 +37,6 @@
  */
 /* External Includes*/
 #include "ethernetif.h"
-#include "lwip/prot/ethernet.h"
 /* user code [External Includes] begin */
 
 /* user code [External Includes] end */
@@ -49,8 +48,10 @@
 
 /* Private Macros */
 #define ETHERNETIF_INPUT_TASK_STACK_SIZE          (350)
-#define ETHERNETIF_INPUT_TASK_PRIO                (TCPIP_THREAD_PRIO - 1)
-#define LOWLEVEL_INPUT_WAITING_TIME               pdMS_TO_TICKS(100U)
+#define ETHERNETIF_INPUT_TASK_PRIO                (configMAX_PRIORITIES - 1)
+#define LOWLEVEL_OUTPUT_WAITING_TIME              (250)
+/* The time to block waiting for input */
+#define LOWLEVEL_INPUT_WAITING_TIME               ((portTickType )100)
 
 /* network interface name */
 #define IFNAME0 'G'
@@ -69,8 +70,8 @@
 extern enet_descriptors_struct  *dma_current_txdesc;
 extern enet_descriptors_struct  *dma_current_rxdesc;
 
-SemaphoreHandle_t g_rx_semaphore = NULL;
-static void ethernetif_input(void *arg);
+static struct netif *low_netif = NULL;
+xSemaphoreHandle g_rx_semaphore = NULL;
 /* user code [Private Variables] begin */
 
 /* user code [Private Variables] end */
@@ -82,7 +83,7 @@ static void ethernetif_input(void *arg);
 
 /* Extern Variables */
 /* ENET RxDMA/TxDMA descriptor */
-extern enet_descriptors_struct rxdesc_tab[ENET_RXBUF_NUM];
+extern enet_descriptors_struct rxdesc_tab[ENET_RXBUF_NUM], txdesc_tab[ENET_TXBUF_NUM];
 /* user code [Extern Variables] begin */
 
 /* user code [Extern Variables] end */
@@ -94,7 +95,7 @@ extern enet_descriptors_struct rxdesc_tab[ENET_RXBUF_NUM];
  * @param netif the already initialized lwip network interface structure
  *        for this ethernetif
  */
-static err_t low_level_init(struct netif *netif)
+static void low_level_init(struct netif *netif)
 {
     uint32_t i;
 
@@ -115,11 +116,14 @@ static err_t low_level_init(struct netif *netif)
 
     /* device capabilities */
     /* don't set NETIF_FLAG_ETHARP if this device is not an ethernet one */
-    netif->flags = NETIF_FLAG_BROADCAST | NETIF_FLAG_ETHARP;
+    netif->flags = NETIF_FLAG_BROADCAST | NETIF_FLAG_ETHARP | NETIF_FLAG_LINK_UP;
 
-    g_rx_semaphore = xSemaphoreCreateBinary();
-    if (g_rx_semaphore == NULL) {
-        return ERR_MEM;
+    low_netif =netif;
+
+    /* create binary semaphore used for informing ethernetif of frame reception */
+    if (g_rx_semaphore == NULL){
+        vSemaphoreCreateBinary(g_rx_semaphore);
+        xSemaphoreTake(g_rx_semaphore, 0);
     }
 
     /* initialize MAC address in ethernet MAC */
@@ -130,83 +134,149 @@ static err_t low_level_init(struct netif *netif)
     enet_descriptors_chain_init(ENET_DMA_TX);
     enet_descriptors_chain_init(ENET_DMA_RX);
 
-    for (i = 0; i < ENET_RXBUF_NUM; i++) {
-        enet_rx_desc_immediate_receive_complete_interrupt(&rxdesc_tab[i]);
-    }
-
-    if (xTaskCreate(ethernetif_input, "ETHERNETIF_INPUT", ETHERNETIF_INPUT_TASK_STACK_SIZE,
-                    netif, ETHERNETIF_INPUT_TASK_PRIO, NULL) != pdPASS) {
-        vSemaphoreDelete(g_rx_semaphore);
-        g_rx_semaphore = NULL;
-        return ERR_MEM;
-    }
-
-    /* The IRQ can use FreeRTOS APIs once the receive task and semaphore exist. */
-    enet_interrupt_flag_clear(ENET_DMA_INT_FLAG_RS_CLR);
-    enet_interrupt_flag_clear(ENET_DMA_INT_FLAG_NI_CLR);
-    NVIC_ClearPendingIRQ(ENET_IRQn);
-    enet_interrupt_enable(ENET_DMA_INT_NIE);
-    enet_interrupt_enable(ENET_DMA_INT_RIE);
-    nvic_irq_enable(ENET_IRQn, configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY, 0U);
-    return ERR_OK;
-}
-
-/* With NO_SYS=0, lwIP calls linkoutput from its TCP/IP thread. */
-static err_t low_level_output(struct netif *netif, struct pbuf *p)
-{
-    if (!netif_is_link_up(netif)) {
-        return ERR_IF;
-    }
-    if (p->tot_len > ENET_TXBUF_SIZE) {
-        return ERR_BUF;
-    }
-    if ((dma_current_txdesc->status & ENET_TDES0_DAV) != 0U) {
-        return ERR_MEM;
-    }
-    __DMB();
-    uint8_t *buffer = (uint8_t *)enet_desc_information_get(dma_current_txdesc,
-                                                            TXDESC_BUFFER_1_ADDR);
-    if (pbuf_copy_partial(p, buffer, p->tot_len, 0U) != p->tot_len) {
-        return ERR_BUF;
-    }
-    __DMB();
-    return ENET_NOCOPY_FRAME_TRANSMIT(p->tot_len) == SUCCESS ? ERR_OK : ERR_IF;
-}
-
-static struct pbuf *low_level_input(void)
-{
-    struct pbuf *p = NULL;
-    const uint32_t frame_bits = ENET_RDES0_ERRS | ENET_RDES0_FDES | ENET_RDES0_LDES;
-
-    /* The caller has confirmed that DMA released this descriptor. */
-    __DMB();
-    if ((dma_current_rxdesc->status & frame_bits) == (ENET_RDES0_FDES | ENET_RDES0_LDES)) {
-        uint32_t len = enet_desc_information_get(dma_current_rxdesc, RXDESC_FRAME_LENGTH);
-        if (len >= SIZEOF_ETH_HDR && len <= ENET_RXBUF_SIZE) {
-            const void *buffer = (const void *)enet_desc_information_get(dma_current_rxdesc,
-                                                                         RXDESC_BUFFER_1_ADDR);
-            p = pbuf_alloc(PBUF_RAW, (u16_t)len, PBUF_POOL);
-            if (p != NULL && pbuf_take(p, buffer, (u16_t)len) != ERR_OK) {
-                pbuf_free(p);
-                p = NULL;
-            }
+    /* enable ethernet Rx interrrupt */
+    {
+        int i;
+        for(i = 0; i < ENET_RXBUF_NUM; i++) {
+            enet_rx_desc_immediate_receive_complete_interrupt(&rxdesc_tab[i]);
         }
     }
-    __DMB();
+
+    /* enable the TCP, UDP and ICMP checksum insertion for the Tx frames */
+    for(i = 0; i < ENET_TXBUF_NUM; i++) {
+        enet_transmit_checksum_config(&txdesc_tab[i], ENET_CHECKSUM_TCPUDPICMP_FULL);
+    }
+
+    /* create the task that handles the ETH_MAC */
+    xTaskCreate(ethernetif_input, "ETHERNETIF_INPUT", ETHERNETIF_INPUT_TASK_STACK_SIZE, NULL,
+                ETHERNETIF_INPUT_TASK_PRIO,NULL);
+
+    /* note: TCP, UDP, ICMP checksum checking for received frame are enabled in DMA config */
+    /* enable MAC and DMA transmission and reception */
+    enet_enable();
+}
+
+/**
+ * This function should do the actual transmission of the packet. The packet is
+ * contained in the pbuf that is passed to the function. This pbuf
+ * might be chained.
+ *
+ * @param netif the lwip network interface structure for this ethernetif
+ * @param p the MAC packet to send (e.g. IP packet including MAC addresses and type)
+ * @return ERR_OK if the packet could be sent
+ *         an err_t value if the packet couldn't be sent
+ *
+ * @note Returning ERR_MEM here if a DMA queue of your MAC is full can lead to
+ *       strange results. You might consider waiting for space in the DMA queue
+ *       to become availale since the stack doesn't retry to send a packet
+ *       dropped because of memory failure (except for the TCP timers).
+ */
+
+static err_t low_level_output(struct netif *netif, struct pbuf *p)
+{
+    static xSemaphoreHandle s_tx_semaphore = NULL;
+    struct pbuf *q;
+    uint8_t *buffer ;
+    uint16_t framelength = 0;
+    ErrStatus reval = ERROR;
+
+    SYS_ARCH_DECL_PROTECT(sr);
+
+    if (s_tx_semaphore == NULL){
+        vSemaphoreCreateBinary (s_tx_semaphore);
+    }
+
+    if (xSemaphoreTake(s_tx_semaphore, LOWLEVEL_OUTPUT_WAITING_TIME)){
+        SYS_ARCH_PROTECT(sr);
+
+        while((uint32_t)RESET != (dma_current_txdesc->status & ENET_TDES0_DAV)){
+        }
+        buffer = (uint8_t *)(enet_desc_information_get(dma_current_txdesc, TXDESC_BUFFER_1_ADDR));
+
+        for(q = p; q != NULL; q = q->next){
+            memcpy((uint8_t *)&buffer[framelength], q->payload, q->len);
+            framelength = framelength + q->len;
+        }
+
+       /* transmit descriptors to give to DMA */
+        reval = ENET_NOCOPY_FRAME_TRANSMIT(framelength);
+        SYS_ARCH_UNPROTECT(sr);
+
+        /* give semaphore and exit */
+        xSemaphoreGive(s_tx_semaphore);
+    }
+
+    if(SUCCESS == reval) {
+        return ERR_OK;
+    } else {
+        while(1){
+        }
+    }
+}
+
+/**
+ * Should allocate a pbuf and transfer the bytes of the incoming
+ * packet from the interface into the pbuf.
+ *
+ * @param netif the lwip network interface structure for this ethernetif
+ * @return a pbuf filled with the received packet (including MAC header)
+ *         NULL on memory error
+ */
+static struct pbuf *low_level_input(struct netif *netif)
+{
+    struct pbuf *p= NULL, *q;
+    uint32_t l =0;
+    u16_t len;
+    uint8_t *buffer;
+
+    /* obtain the size of the packet and put it into the "len" variable. */
+    len = enet_desc_information_get(dma_current_rxdesc, RXDESC_FRAME_LENGTH);
+    buffer = (uint8_t *)(enet_desc_information_get(dma_current_rxdesc, RXDESC_BUFFER_1_ADDR));
+
+    if (len > 0) {
+        /* We allocate a pbuf chain of pbufs from the Lwip buffer pool */
+        p = pbuf_alloc(PBUF_RAW, len, PBUF_POOL);
+    }
+    /* copy received frame to pbuf chain */
+    if(p != NULL) {
+        for(q = p; q != NULL; q = q->next) {
+            memcpy((uint8_t *)q->payload, (u8_t *)&buffer[l], q->len);
+            l = l + q->len;
+        }
+    }
+
     ENET_NOCOPY_FRAME_RECEIVE();
+
     return p;
 }
 
-static void ethernetif_input(void *arg)
+/**
+* This function is the ethernetif_input task, it is processed when a packet
+* is ready to be read from the interface. It uses the function low_level_input()
+* that should handle the actual reception of bytes from the network
+* interface. Then the type of the received packet is determined and
+* the appropriate input function is called.
+*
+* @param netif the lwip network interface structure for this ethernetif
+*/
+void ethernetif_input( void * pvParameters )
 {
-    struct netif *netif = arg;
+    struct pbuf *p;
+    SYS_ARCH_DECL_PROTECT(sr);
 
-    for (;;) {
-        xSemaphoreTake(g_rx_semaphore, LOWLEVEL_INPUT_WAITING_TIME);
-        while ((dma_current_rxdesc->status & ENET_RDES0_DAV) == 0U) {
-            struct pbuf *p = low_level_input();
-            if (p != NULL && netif->input(p, netif) != ERR_OK) {
-                pbuf_free(p);
+    for( ;; ){
+        if(pdTRUE == xSemaphoreTake(g_rx_semaphore, LOWLEVEL_INPUT_WAITING_TIME)){
+            TRY_GET_NEXT_FRAME:
+            SYS_ARCH_PROTECT(sr);
+            p = low_level_input(low_netif);
+            SYS_ARCH_UNPROTECT(sr);
+
+            if (p != NULL){
+                if (ERR_OK != low_netif->input(p, low_netif)){
+                    pbuf_free(p);
+                }else{
+                    goto TRY_GET_NEXT_FRAME;
+                }
             }
         }
     }
@@ -244,5 +314,7 @@ err_t ethernetif_init(struct netif *netif)
     netif->linkoutput = low_level_output;
 
     /* initialize the hardware */
-    return low_level_init(netif);
+    low_level_init(netif);
+
+    return ERR_OK;
 }

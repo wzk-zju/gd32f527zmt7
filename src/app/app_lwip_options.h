@@ -1,0 +1,19 @@
+#ifndef APP_LWIP_OPTIONS_H
+#define APP_LWIP_OPTIONS_H
+
+#undef SYS_LIGHTWEIGHT_PROT
+#define SYS_LIGHTWEIGHT_PROT 1
+#undef TCPIP_THREAD_STACKSIZE
+#define TCPIP_THREAD_STACKSIZE 2048
+
+/* The BSP uses normal DMA descriptors and lwIP calculates checksums. */
+#undef CHECKSUM_BY_HARDWARE
+#undef CHECKSUM_GEN_IP
+#undef CHECKSUM_GEN_UDP
+#undef CHECKSUM_GEN_TCP
+#undef CHECKSUM_GEN_ICMP
+#undef CHECKSUM_CHECK_IP
+#undef CHECKSUM_CHECK_UDP
+#undef CHECKSUM_CHECK_TCP
+
+#endif

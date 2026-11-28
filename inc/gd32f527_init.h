@@ -254,21 +254,7 @@ void msd_can0_init(void);
 void msd_can0_deinit(void);
 void msd_can1_init(void);
 void msd_can1_deinit(void);
-typedef enum {
-    MSD_ENET_NOT_STARTED = 0,
-    MSD_ENET_DMA_RESET_FAILED,
-    MSD_ENET_PHY_ID_FAILED,
-    MSD_ENET_PHY_CONFIG_FAILED,
-    MSD_ENET_MAC_READY,
-    MSD_ENET_NETIF_FAILED,
-    MSD_ENET_LINK_DOWN,
-    MSD_ENET_RUNNING
-} msd_enet_status_t;
-
-extern volatile msd_enet_status_t g_enet_status;
-extern uint16_t g_enet_phy_addr;
-msd_enet_status_t msd_enet_init(void);
-ErrStatus msd_enet_link_mode_get(enet_mediamode_enum *mode);
+void msd_enet_init(void);
 void msd_enet_deinit(void);
 void msd_i2c0_init(void);
 void msd_i2c0_deinit(void);

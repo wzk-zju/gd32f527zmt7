@@ -42,6 +42,8 @@ OF SUCH DAMAGE.
 #include "task.h"
 /* user code [External Includes] begin */
 
+#include "bsp/bsp_board.h"
+
 /* user code [External Includes] end */
 
 /* Private Type Definitions */
@@ -51,6 +53,7 @@ OF SUCH DAMAGE.
 
 /* Private Macros */
 #define DEFAULT_TASK_PRIO   ( tskIDLE_PRIORITY + 1 )
+#define DHCP_TASK_PRIO      ( tskIDLE_PRIORITY + 4 )
 /* user code [Private Macros] begin */
 
 /* user code [Private Macros] end */
@@ -63,9 +66,6 @@ OF SUCH DAMAGE.
 /* Private Variables */
 __IO uint32_t g_localtime = 0;
 /* user code [Private Variables] begin */
-
-volatile uint32_t g_reset_flags;
-volatile msd_enet_status_t g_enet_status;
 
 /* user code [Private Variables] end */
 
@@ -90,10 +90,8 @@ int main(void)
 {
     /* user code [local 0] begin */
 
-    g_reset_flags = RCU_RSTSCK & (RCU_RSTSCK_BORRSTF | RCU_RSTSCK_EPRSTF |
-                    RCU_RSTSCK_PORRSTF | RCU_RSTSCK_SWRSTF | RCU_RSTSCK_FWDGTRSTF |
-                    RCU_RSTSCK_WWDGTRSTF | RCU_RSTSCK_LPRSTF);
-    rcu_all_reset_flag_clear();
+    bsp_board_capture_reset_flags();
+
     /* user code [local 0] end */
 
     msd_system_init();
@@ -108,7 +106,7 @@ int main(void)
     msd_adc2_init();
     msd_can0_init();
     msd_can1_init();
-    g_enet_status = msd_enet_init();
+    msd_enet_init();
     msd_i2c0_init();
     msd_i2c1_init();
     msd_spi0_init();
@@ -118,12 +116,8 @@ int main(void)
     msd_usart1_init();
 
 
-    if (xTaskCreate(default_task, "default", configMINIMAL_STACK_SIZE * 2,
-                    NULL, DEFAULT_TASK_PRIO, NULL) != pdPASS) {
-        if (g_enet_status == MSD_ENET_MAC_READY) {
-            g_enet_status = MSD_ENET_NETIF_FAILED;
-        }
-    }
+    /* default task */
+    xTaskCreate(default_task, "default", configMINIMAL_STACK_SIZE * 2, NULL, DEFAULT_TASK_PRIO, NULL);
 
     /* start scheduler */
     vTaskStartScheduler();
@@ -148,15 +142,19 @@ int main(void)
     \param[out] none
     \retval     none
 */
-static void default_task(void *pvParameters)
+void default_task(void *pvParameters)
 {
-    if (g_enet_status == MSD_ENET_MAC_READY) {
-        lwip_stack_init();
-    }
+    /* initialize the LwIP stack */
+    lwip_stack_init();
+
+    /* start DHCP client */
+    xTaskCreate(dhcp_task, "DHCP", configMINIMAL_STACK_SIZE * 2, NULL, DHCP_TASK_PRIO, NULL);
 
     /* user code [local 4] begin */
 
-    vTaskDelete(NULL);
+    for(;;) {
+        vTaskDelete(NULL);
+    }
 
     /* user code [local 4] end */
 }

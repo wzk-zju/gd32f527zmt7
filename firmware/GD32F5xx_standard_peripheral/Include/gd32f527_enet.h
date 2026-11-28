@@ -988,7 +988,7 @@ typedef struct
 /* structure for ENET DMA desciptors */ 
 typedef struct  
 {
-    __IO uint32_t status;                                                           /*!< status and DMA ownership */
+    uint32_t status;                                                                /*!< status */
     uint32_t control_buffer_size;                                                   /*!< control and buffer1, buffer2 lengths */
     uint32_t buffer1_addr;                                                          /*!< buffer1 address pointer/timestamp low */
     uint32_t buffer2_next_desc_addr;                                                /*!< buffer2 or next descriptor address pointer/timestamp high */
@@ -1464,8 +1464,6 @@ void enet_deinit(void);
 void enet_initpara_config(enet_option_enum option, uint32_t para);
 /* initialize ENET peripheral with generally concerned parameters and the less cared parameters */
 ErrStatus enet_init(enet_mediamode_enum mediamode, enet_chksumconf_enum checksum, enet_frmrecept_enum recept);
-/* Configure MAC/DMA separately when PHY management is handled by the board. */
-void enet_mac_init(enet_mediamode_enum mediamode, enet_chksumconf_enum checksum, enet_frmrecept_enum recept);
 /* reset all core internal registers located in CLK_TX and CLK_RX */
 ErrStatus enet_software_reset(void);
 /* check receive frame valid and return frame size */
@@ -1527,7 +1525,6 @@ void enet_address_filter_disable(enet_macaddress_enum mac_addr);
 void enet_address_filter_config(enet_macaddress_enum mac_addr, uint32_t addr_mask, uint32_t filter_type);
 /* PHY interface configuration (configure SMI clock and reset PHY chip) */
 ErrStatus enet_phy_config(void);
-ErrStatus enet_mdc_config(void);
 /* write to/read from a PHY register */
 ErrStatus enet_phy_write_read(enet_phydirection_enum direction, uint16_t phy_address, uint16_t phy_reg, uint16_t *pvalue);
 /* enable the loopback function of phy chip */

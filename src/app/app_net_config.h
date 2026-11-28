@@ -1,0 +1,30 @@
+#ifndef APP_NET_CONFIG_H
+#define APP_NET_CONFIG_H
+
+/* MAC address: BOARD_MAC_ADDR0:BOARD_MAC_ADDR1:BOARD_MAC_ADDR2:BOARD_MAC_ADDR3:BOARD_MAC_ADDR4:BOARD_MAC_ADDR5 */
+#define BOARD_MAC_ADDR0   0x0
+#define BOARD_MAC_ADDR1   0x0
+#define BOARD_MAC_ADDR2   0x0
+#define BOARD_MAC_ADDR3   0x0
+#define BOARD_MAC_ADDR4   0x0
+#define BOARD_MAC_ADDR5   0x0
+
+
+/* static IP address: BOARD_IP_ADDR0.BOARD_IP_ADDR1.BOARD_IP_ADDR2.BOARD_IP_ADDR3 */
+#define BOARD_IP_ADDR0   172
+#define BOARD_IP_ADDR1   30
+#define BOARD_IP_ADDR2   1
+#define BOARD_IP_ADDR3   154
+
+/* net mask */
+#define BOARD_NETMASK_ADDR0   255
+#define BOARD_NETMASK_ADDR1   255
+#define BOARD_NETMASK_ADDR2   0
+#define BOARD_NETMASK_ADDR3   0
+
+/* gateway address */
+#define BOARD_GW_ADDR0   10
+#define BOARD_GW_ADDR1   50
+#define BOARD_GW_ADDR2   3
+#define BOARD_GW_ADDR3   1
+#endif

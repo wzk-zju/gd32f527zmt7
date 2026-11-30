@@ -37,7 +37,7 @@
  */
 /* External Includes*/
 #include "ethernetif.h"
-#include "../../src/bsp/bsp_enet.h"
+#include "../../src/bsp/peripheral/bsp_enet.h"
 /* user code [External Includes] begin */
 
 /* user code [External Includes] end */

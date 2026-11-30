@@ -32,21 +32,13 @@ OF SUCH DAMAGE.
 */
 
 #include "bsp_enet.h"
+#include "../device/drv_lan8720.h"
 #include "gd32f527_init.h"
 #include "FreeRTOS.h"
 #include "lwip/timeouts.h"
 #include "lwip/netif.h"
 
-#define LAN8720_ID1_REG 2U
-#define LAN8720_ID2_REG 3U
-#define LAN8720_ID1 0x0007U
-#define LAN8720_ID2 0xC0F0U
-#define LAN8720_ID2_MODEL_MASK 0xFFF0U
-#define LAN8720_PHYSCSR 31U
-#define LAN8720_HCDSPEED_MASK BITS(2, 4)
-
 volatile bsp_enet_status_t g_enet_status;
-uint16_t g_enet_phy_addr = UINT16_MAX;
 
 static ErrStatus bsp_enet_mdc_config(void)
 {
@@ -78,70 +70,10 @@ static ErrStatus bsp_enet_mdc_config(void)
     return SUCCESS;
 }
 
-static void enet_startup_delay_us(uint32_t us)
-{
-    SysTick->LOAD = (SystemCoreClock / 1000000U) * us - 1U;
-    SysTick->VAL = 0U;
-    SysTick->CTRL = SysTick_CTRL_CLKSOURCE_Msk | SysTick_CTRL_ENABLE_Msk;
-    while ((SysTick->CTRL & SysTick_CTRL_COUNTFLAG_Msk) == 0U) {}
-    SysTick->CTRL = 0U;
-}
-
-static ErrStatus lan8720_find(void)
-{
-    uint16_t id1, id2;
-
-    g_enet_phy_addr = UINT16_MAX;
-    for (uint16_t addr = 0U; addr <= 1U; ++addr) {
-        if (enet_phy_write_read(ENET_PHY_READ, addr, LAN8720_ID1_REG, &id1) == SUCCESS &&
-                enet_phy_write_read(ENET_PHY_READ, addr, LAN8720_ID2_REG, &id2) == SUCCESS &&
-                id1 == LAN8720_ID1 && (id2 & LAN8720_ID2_MODEL_MASK) == LAN8720_ID2) {
-            g_enet_phy_addr = addr;
-            return SUCCESS;
-        }
-    }
-    return ERROR;
-}
-
-ErrStatus bsp_enet_link_mode_get(enet_mediamode_enum *mode)
-{
-    uint16_t status;
-    const uint16_t link_ready = PHY_LINKED_STATUS | PHY_AUTONEGO_COMPLETE;
-
-    /* BSR link is latch-low. Read twice to obtain its live state. */
-    if (enet_phy_write_read(ENET_PHY_READ, g_enet_phy_addr, PHY_REG_BSR, &status) != SUCCESS ||
-            enet_phy_write_read(ENET_PHY_READ, g_enet_phy_addr, PHY_REG_BSR, &status) != SUCCESS ||
-            status == UINT16_MAX || (status & link_ready) != link_ready ||
-            enet_phy_write_read(ENET_PHY_READ, g_enet_phy_addr, LAN8720_PHYSCSR, &status) != SUCCESS) {
-        return ERROR;
-    }
-
-    switch ((status & LAN8720_HCDSPEED_MASK) >> 2U) {
-    case 0x1U:
-        *mode = ENET_10M_HALFDUPLEX;
-        break;
-    case 0x5U:
-        *mode = ENET_10M_FULLDUPLEX;
-        break;
-    case 0x2U:
-        *mode = ENET_100M_HALFDUPLEX;
-        break;
-    case 0x6U:
-        *mode = ENET_100M_FULLDUPLEX;
-        break;
-    default:
-        return ERROR;
-    }
-    return SUCCESS;
-}
-
 void bsp_lan8720_reset(void)
 {
     NVIC_DisableIRQ(ENET_IRQn);
-    gpio_bit_reset(MCU_RMII_RESET_B0_GPIO_PORT, MCU_RMII_RESET_B0_PIN);
-    enet_startup_delay_us(30000U);
-    gpio_bit_set(MCU_RMII_RESET_B0_GPIO_PORT, MCU_RMII_RESET_B0_PIN);
-    enet_startup_delay_us(20000U);
+    drv_lan8720_reset();
 }
 
 ErrStatus bsp_lan8720_mac_init(enet_mediamode_enum media,
@@ -150,7 +82,7 @@ ErrStatus bsp_lan8720_mac_init(enet_mediamode_enum media,
 {
     /* EB already configured clocks, RMII pins, interface and DMA software reset. */
     gpio_mode_set(GPIOA, GPIO_MODE_AF, GPIO_PUPD_PULLUP, GPIO_PIN_2);
-    if (bsp_enet_mdc_config() != SUCCESS || lan8720_find() != SUCCESS) {
+    if (bsp_enet_mdc_config() != SUCCESS || drv_lan8720_probe() != SUCCESS) {
         g_enet_status = MSD_ENET_PHY_ID_FAILED;
         return ERROR;
     }
@@ -161,8 +93,7 @@ ErrStatus bsp_lan8720_mac_init(enet_mediamode_enum media,
         g_enet_status = MSD_ENET_PHY_CONFIG_FAILED;
         return ERROR;
     }
-    uint16_t control = PHY_AUTONEGOTIATION | PHY_RESTART_AUTONEGOTIATION;
-    if (enet_phy_write_read(ENET_PHY_WRITE, g_enet_phy_addr, PHY_REG_BCR, &control) != SUCCESS) {
+    if (drv_lan8720_restart_autonegotiation() != SUCCESS) {
         g_enet_status = MSD_ENET_PHY_CONFIG_FAILED;
         return ERROR;
     }
@@ -182,18 +113,20 @@ void bsp_lan8720_rx_irq_enable(void)
 static void lan8720_poll(void *arg)
 {
     struct netif *netif = arg;
-    enet_mediamode_enum mode;
-    if (bsp_enet_link_mode_get(&mode) != SUCCESS) {
+    drv_lan8720_link_t link;
+    if (drv_lan8720_read_link(&link) != SUCCESS) {
         if (netif_is_link_up(netif)) {
             netif_set_link_down(netif);
             enet_disable();
         }
         g_enet_status = MSD_ENET_LINK_DOWN;
     } else {
-        uint32_t bits = ENET_MAC_CFG_SPD | ENET_MAC_CFG_DPM;
-        if (!netif_is_link_up(netif) || (ENET_MAC_CFG & bits) != (uint32_t)mode) {
+        const uint32_t bits = ENET_MAC_CFG_SPD | ENET_MAC_CFG_DPM;
+        const uint32_t mode = (link.speed_100m ? ENET_SPEEDMODE_100M : ENET_SPEEDMODE_10M) |
+                              (link.full_duplex ? ENET_MODE_FULLDUPLEX : ENET_MODE_HALFDUPLEX);
+        if (!netif_is_link_up(netif) || (ENET_MAC_CFG & bits) != mode) {
             enet_disable();
-            ENET_MAC_CFG = (ENET_MAC_CFG & ~bits) | (uint32_t)mode;
+            ENET_MAC_CFG = (ENET_MAC_CFG & ~bits) | mode;
             enet_enable();
             if (!netif_is_link_up(netif)) netif_set_link_up(netif);
         }

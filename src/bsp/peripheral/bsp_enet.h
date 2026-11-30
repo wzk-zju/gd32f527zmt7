@@ -15,7 +15,6 @@ typedef enum {
 } bsp_enet_status_t;
 
 extern volatile bsp_enet_status_t g_enet_status;
-extern uint16_t g_enet_phy_addr;
 ErrStatus bsp_lan8720_mac_init(enet_mediamode_enum media, enet_chksumconf_enum checksum,
                              enet_frmrecept_enum reception);
 void bsp_lan8720_reset(void);

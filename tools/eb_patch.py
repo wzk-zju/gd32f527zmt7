@@ -36,7 +36,7 @@ def patch_netconf(path):
     if "static void eb_netif_setup" in text:
         return
     text = replace_once(text, '#include "gd32f527_init.h"',
-                        '#include "gd32f527_init.h"\n#include "../../src/bsp/bsp_enet.h"')
+                        '#include "gd32f527_init.h"\n#include "../../src/bsp/peripheral/bsp_enet.h"')
     start, body, end = function_span(text, "lwip_stack_init")
     original = text[body:end - 1]
     original = replace_once(original, "    tcpip_init(NULL, NULL);", "    (void)arg;")
@@ -65,7 +65,7 @@ def patch_ethernetif(path):
     if "/* EB compatibility: validate DMA ownership" in text:
         return
     text = replace_once(text, '#include "ethernetif.h"',
-                        '#include "ethernetif.h"\n#include "../../src/bsp/bsp_enet.h"')
+                        '#include "ethernetif.h"\n#include "../../src/bsp/peripheral/bsp_enet.h"')
     text = replace_once(text, "    enet_enable();",
                         "    bsp_lan8720_rx_irq_enable();\n    enet_enable();")
     start, body, end = function_span(text, "low_level_output")

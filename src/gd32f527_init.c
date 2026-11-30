@@ -37,7 +37,7 @@ OF SUCH DAMAGE.
 /* user code [External Includes] begin */
 
 #include "bsp/bsp_board.h"
-#include "bsp/bsp_enet.h"
+#include "bsp/peripheral/bsp_enet.h"
 
 /* Keep EB GPIO/reset/MAC setup; adapt only the PHY-dependent library call. */
 #define enet_init bsp_lan8720_mac_init

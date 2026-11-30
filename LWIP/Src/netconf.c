@@ -46,7 +46,7 @@ OF SUCH DAMAGE.
 #include "lwip/errno.h"
 #include "queue.h"
 #include "gd32f527_init.h"
-#include "../../src/bsp/bsp_enet.h"
+#include "../../src/bsp/peripheral/bsp_enet.h"
 /* user code [External Includes] begin */
 
 /* user code [External Includes] end */

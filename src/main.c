@@ -102,6 +102,7 @@ int main(void)
     /* user code [local 1] end */
 
     msd_gpio_init();
+    msd_dma_init();
     msd_adc0_init();
     msd_adc2_init();
     msd_can0_init();

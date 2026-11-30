@@ -244,6 +244,8 @@ extern "C" {
 
 void msd_system_init(void);
 void msd_clock_init(void);
+void msd_dma_init(void);
+void msd_dma_deinit(void);
 void msd_gpio_init(void);
 void msd_gpio_deinit(void);
 void msd_adc0_init(void);

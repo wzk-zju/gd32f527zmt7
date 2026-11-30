@@ -126,9 +126,9 @@
 					<sourceEntries>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name=".settings"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="FREERTOS"/>
-						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" excluding="Src/ethernetif.c|Src/netconf.c" kind="sourcePath" name="LWIP"/>
+						<entry excluding="Src/ethernetif.c|Src/netconf.c" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="LWIP"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="MiddleWares"/>
-						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" excluding="cmsis/src/syscalls.c" kind="sourcePath" name="firmware"/>
+						<entry excluding="cmsis/src/syscalls.c" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="firmware"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="gcc_startup"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="inc"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="ldscripts"/>
@@ -263,9 +263,9 @@
 					<sourceEntries>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name=".settings"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="FREERTOS"/>
-						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" excluding="Src/ethernetif.c|Src/netconf.c" kind="sourcePath" name="LWIP"/>
+						<entry excluding="Src/ethernetif.c|Src/netconf.c" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="LWIP"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="MiddleWares"/>
-						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" excluding="cmsis/src/syscalls.c" kind="sourcePath" name="firmware"/>
+						<entry excluding="cmsis/src/syscalls.c" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="firmware"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="gcc_startup"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="inc"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="ldscripts"/>

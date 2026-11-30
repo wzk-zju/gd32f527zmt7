@@ -1,0 +1,1461 @@
+﻿GD32F527ZMT7 当前外设完整配置说明
+配置日期：2026-11-30
+工程：gd32f527zmt7；配置源：GD32F527ZMT7_BCU.gdc
+EB：GD32EmbeddedBuilder 1.5.11；标准库 GD32F527 V1.4.0；GCC 9.2.1
+硬件：原 STM32F407 板改为 GD32F527ZMT7；网络实际使用 LAN8720 插件。
+
+一、代码管理和当前完成范围
+1. 外设、DMA、NVIC 设置保存在 .gdc；src/main.c、gd32f527_init.c、
+   gd32f527_it.c 以及 inc 对应头文件由 EB 原生生成器生成。
+2. main 仍按 EB 顺序执行 system/clock/DMA/GPIO/ADC/CAN/ENET/I2C/SPI/
+   USART 初始化，创建默认任务后启动 FreeRTOS，没有 app_run 替代路径。
+3. 个人驱动放 src/bsp，应用/任务放 src/app；当前个人文件没有改动。
+   现有 LAN8720 和 SysTick/看门狗适配继续位于已有 user code 区域。
+4. 本次完成 12 路独立 DMA 资源配置和 30 条新增 NVIC 中断配置。
+   ADC 扫描序列已按选用引脚配置。没有新增各外设的业务收发任务。
+5. 必须区分 NVIC 使能和外设中断源使能：本次新开的是 NVIC 通路。
+   EB 为新增中断生成了空处理入口，尚未实现业务 ISR。
+   DMA 完成/半传输/错误中断源、USART IDLE/RBNE/TBE、CAN RX/TX/错误、
+   I2C 事件/错误、SPI 事件/错误、ADC EOC/溢出等中断源当前均未打开。
+   以后在 src/bsp 实现处理函数，在生成文件的 user code 区调用；先完成
+   标志处理/清除和缓冲区准备，再打开相应外设中断源，避免空 ISR 重入。
+6. 通用 DMA 通道初始化后仍关闭，内存地址=0、传输数量=0；没有向地址 0
+   启动搬运。ADC 本身没有使能、校准或启动转换，各外设 DMA 请求也未开启。
+   ENET 自带 DMA 正常使用，独立于下面 DMA0/DMA1 的通道分配。
+
+二、系统与时钟
+CPU：Cortex-M33，硬浮点 fpv5-sp-d16；FreeRTOS 非 TrustZone 端口。
+HXTAL：20 MHz 外部晶体；PLL 输入 HXTAL/20=1 MHz；N=400；P=2。
+SYSCLK/HCLK：200 MHz；AHB /1；APB1 /4=50 MHz；APB2 /4=50 MHz。
+PLLQ /4，对应 100 MHz；本次将 .gdc 中原 /9 对齐到已运行源码的 /4。
+ADC 时钟：PCLK2/2=25 MHz。SPI0 源 APB2，SPI1/2 源 APB1，均 50 MHz。
+LXTAL：PC14/PC15 已分配晶体引脚；当前 msd_clock_init 未启动 LXTAL/RTC。
+电源：高驱动供电配置由生成代码开启。
+SysTick：HCLK，1 kHz；启动外设初始化期间停止中断型 SysTick。
+LAN8720 上电延时使用无中断的 SysTick 轮询，RTOS 启动后接管 1 kHz tick。
+中断优先级分组：4 位抢占、0 位子优先级。数值越小优先级越高。
+
+三、外设参数摘要
+ADC0：12 bit，右对齐，独立模式；扫描长度 2；Rank0=IN3/PA3、
+      Rank1=IN4/PA4；采样时间均沿用 EB 默认 3 cycles。
+ADC2：12 bit，右对齐，独立模式；扫描长度 12；顺序为
+      IN0、IN4、IN5、IN6、IN7、IN8、IN9、IN10、IN12、IN13、IN14、IN15。
+      对应引脚见第五节；采样时间均为 3 cycles。
+      两 ADC 都关闭连续转换、外部触发、硬件过采样、模拟看门狗；
+      硬件过采样寄存器的 ratio=2/shift=0 是预置值，不代表已启用过采样。
+      当前扫描使用软件触发方式，转换尚未启动；DMA 为循环模式。
+      3 cycles 尚未按实际模拟源阻抗验证，正式采样驱动接入时需核对。
+CAN0：PA11 RX、PA12 TX，AF9。CAN1：PB12 RX、PB13 TX，AF9。
+      均为普通模式；Prescaler=9，SJW=1TQ，BS1=3TQ，BS2=2TQ。
+      基于 50 MHz 的实际配置速率约为 925925.93 bit/s：
+      50 MHz / [9 × (1+3+2)]，并非标准 500 kbit/s 或 1 Mbit/s。
+      这是原工程参数，本次保留；接入实际 CAN 网络前须匹配对端速率。
+      自动离线恢复、自动唤醒、自动重传、时间触发、FIFO覆盖均关闭。
+      尚未配置接收过滤器，CAN1 过滤器起始 bank=14，无 CAN DMA。
+I2C0：PB8 SCL、PB9 SDA，AF4。I2C1：PF1 SCL、PF0 SDA，AF4。
+      100 kHz，7 bit 地址，own address=0，duty=2；开漏，内部上拉。
+      模拟滤波开，数字滤波关，时钟拉伸开，PEC/双地址/广播响应关。
+      外设已使能，初始 ACK 关闭；主机接收事务需由驱动管理 ACK/STOP。
+      EEPROM/RTC 等从机地址尚未由驱动指定。
+      使用事件/错误 NVIC 通路，当前无 I2C DMA 和事务状态机。
+SPI0：PB3 SCK、PB4 MISO、PB5 MOSI，AF5。
+SPI1：PB10 SCK、PB14 MISO、PB15 MOSI，AF5。
+SPI2：PC10 SCK、PC11 MISO、PC12 MOSI，AF6。
+      三路均为全双工主机，8 bit，MSB先行，模式0 (CPOL=0/CPHA=0)，
+      软件 NSS，/2 分频，实际 SCK=25 MHz，CRC/TI模式未启用。
+      已配置 RX/TX DMA，但尚无启动传输；片选由 GPIO/个人驱动管理。
+USART0：PB6 TX、PB7 RX，AF7；USART1：PD5 TX、PD6 RX，AF7。
+      均 115200 bit/s，8N1，收发使能，16倍过采样，3位采样，LSB先行。
+      无 RTS/CTS；数据/引脚不反相；RX/TX DMA 配置为单次模式。
+      RS485 方向 GPIO 独立控制，尚未实现自动方向/收发驱动。
+未启用：片内 RTC、通用 TIMER、DAC、USB、SDIO、EXMC、IWDG/FWDGT、WWDG。
+GPIO 输入没有配置 EXTI；名称含 INT 的 GPIO 也仍为普通输入。
+
+四、DMA 通道分配与全部参数
+选择依据：EB 安装目录 PeriConfig/GD32F527/SystemParameters/DMAConfig.xml。
+GD32F527 使用固定 DMA 请求映射，不是任意 DMAMUX 通道。
+I2C0 RX 的可选 DMA0_CH0/5 分别与 SPI2 RX、USART1 RX 冲突；
+I2C0 TX 的 CH6/7、I2C1 TX 的 CH7 也与现有 USART1 TX/SPI2 TX 冲突。
+因此两路 I2C 保留中断方案，不复用正在分配给其他外设的 DMA 通道。
+DMA0 空闲：CH1、CH2；DMA1 空闲：CH5、CH6。
+这些空闲通道只能服务其硬件支持的请求，不能直接任意分给 I2C。
+共用参数：外设地址固定，内存递增，单次数据模式(非 FIFO 多数据)，
+          单存储区 Memory0，双缓冲关闭，外设/内存 burst=Single；
+          通道关闭、内存0/1地址=0、传输数量=0。
+          NVIC 优先级=6/0；DMA 中断掩码仍为复位关闭状态。
+传输启动顺序：业务驱动准备缓冲区和长度 -> 清除旧标志 -> 配置所需
+              完成/错误 ISR -> 开启中断源和外设 DMA 请求 -> 使能通道。
+              结束后按 SPI BUSY/USART TC/I2C STOP 等外设规则收尾。
+
+请求 | 通道 | 外设地址 | 方向 | 位宽 | 循环 | 仲裁优先级 | 请求选择器
+ADC0 | DMA1_CH4 | 0x4001204C | Peripheral To Memory | 16-bit | Enable | High | DMA_SUBPERI0
+ADC2 | DMA1_CH1 | 0x4001224C | Peripheral To Memory | 16-bit | Enable | High | DMA_SUBPERI2
+SPI0_RX | DMA1_CH0 | 0x4001300C | Peripheral To Memory | 8-bit | Disable | Middle | DMA_SUBPERI3
+SPI0_TX | DMA1_CH3 | 0x4001300C | Memory To Peripheral | 8-bit | Disable | Middle | DMA_SUBPERI3
+SPI1_RX | DMA0_CH3 | 0x4000380C | Peripheral To Memory | 8-bit | Disable | Middle | DMA_SUBPERI0
+SPI1_TX | DMA0_CH4 | 0x4000380C | Memory To Peripheral | 8-bit | Disable | Middle | DMA_SUBPERI0
+SPI2_RX | DMA0_CH0 | 0x40003C0C | Peripheral To Memory | 8-bit | Disable | Middle | DMA_SUBPERI0
+SPI2_TX | DMA0_CH7 | 0x40003C0C | Memory To Peripheral | 8-bit | Disable | Middle | DMA_SUBPERI0
+USART0_RX | DMA1_CH2 | 0x40011004 | Peripheral To Memory | 8-bit | Disable | Middle | DMA_SUBPERI4
+USART0_TX | DMA1_CH7 | 0x40011004 | Memory To Peripheral | 8-bit | Disable | Middle | DMA_SUBPERI4
+USART1_RX | DMA0_CH5 | 0x40004404 | Peripheral To Memory | 8-bit | Disable | Middle | DMA_SUBPERI4
+USART1_TX | DMA0_CH6 | 0x40004404 | Memory To Peripheral | 8-bit | Disable | Middle | DMA_SUBPERI4
+
+每路详细保存值（与 .gdc 一致，包括未启用选项的预置值）：
+[ADC0 / DMA1_CH4]
+  Circular Mode = Enable
+  Transfer Number = 0
+  Peripheral Address Generation = Fixed Address Mode
+  Memory Address Generation = Incremental Address Mode
+  Transfer Data Size Of Peripheral = 16-bit
+  Transfer Data Size Of Memory = 16-bit
+  Memory 0 Address = 0x00000000
+  Memory 1 Address = 0x00000000
+  Peripheral Address = 0x4001204C
+  Switch Buffer Mode = Disable
+  Memory Buffer Selection = Memory0
+  Multidata Transfer Mode = Disable
+  FIFO Counter Critical Value = 1 Word
+  Peripheral Burst Type = Single
+  Memory Burst Type = Single
+  DMA Request = ADC0
+  Channel = DMA1_CH4
+  Direction = Peripheral To Memory
+  Priority = High
+[ADC2 / DMA1_CH1]
+  Circular Mode = Enable
+  Transfer Number = 0
+  Peripheral Address Generation = Fixed Address Mode
+  Memory Address Generation = Incremental Address Mode
+  Transfer Data Size Of Peripheral = 16-bit
+  Transfer Data Size Of Memory = 16-bit
+  Memory 0 Address = 0x00000000
+  Memory 1 Address = 0x00000000
+  Peripheral Address = 0x4001224C
+  Switch Buffer Mode = Disable
+  Memory Buffer Selection = Memory0
+  Multidata Transfer Mode = Disable
+  FIFO Counter Critical Value = 1 Word
+  Peripheral Burst Type = Single
+  Memory Burst Type = Single
+  DMA Request = ADC2
+  Channel = DMA1_CH1
+  Direction = Peripheral To Memory
+  Priority = High
+[SPI0_RX / DMA1_CH0]
+  Circular Mode = Disable
+  Transfer Number = 0
+  Peripheral Address Generation = Fixed Address Mode
+  Memory Address Generation = Incremental Address Mode
+  Transfer Data Size Of Peripheral = 8-bit
+  Transfer Data Size Of Memory = 8-bit
+  Memory 0 Address = 0x00000000
+  Memory 1 Address = 0x00000000
+  Peripheral Address = 0x4001300C
+  Switch Buffer Mode = Disable
+  Memory Buffer Selection = Memory0
+  Multidata Transfer Mode = Disable
+  FIFO Counter Critical Value = 1 Word
+  Peripheral Burst Type = Single
+  Memory Burst Type = Single
+  DMA Request = SPI0_RX
+  Channel = DMA1_CH0
+  Direction = Peripheral To Memory
+  Priority = Middle
+[SPI0_TX / DMA1_CH3]
+  Circular Mode = Disable
+  Transfer Number = 0
+  Peripheral Address Generation = Fixed Address Mode
+  Memory Address Generation = Incremental Address Mode
+  Transfer Data Size Of Peripheral = 8-bit
+  Transfer Data Size Of Memory = 8-bit
+  Memory 0 Address = 0x00000000
+  Memory 1 Address = 0x00000000
+  Peripheral Address = 0x4001300C
+  Switch Buffer Mode = Disable
+  Memory Buffer Selection = Memory0
+  Multidata Transfer Mode = Disable
+  FIFO Counter Critical Value = 1 Word
+  Peripheral Burst Type = Single
+  Memory Burst Type = Single
+  DMA Request = SPI0_TX
+  Channel = DMA1_CH3
+  Direction = Memory To Peripheral
+  Priority = Middle
+[SPI1_RX / DMA0_CH3]
+  Circular Mode = Disable
+  Transfer Number = 0
+  Peripheral Address Generation = Fixed Address Mode
+  Memory Address Generation = Incremental Address Mode
+  Transfer Data Size Of Peripheral = 8-bit
+  Transfer Data Size Of Memory = 8-bit
+  Memory 0 Address = 0x00000000
+  Memory 1 Address = 0x00000000
+  Peripheral Address = 0x4000380C
+  Switch Buffer Mode = Disable
+  Memory Buffer Selection = Memory0
+  Multidata Transfer Mode = Disable
+  FIFO Counter Critical Value = 1 Word
+  Peripheral Burst Type = Single
+  Memory Burst Type = Single
+  DMA Request = SPI1_RX
+  Channel = DMA0_CH3
+  Direction = Peripheral To Memory
+  Priority = Middle
+[SPI1_TX / DMA0_CH4]
+  Circular Mode = Disable
+  Transfer Number = 0
+  Peripheral Address Generation = Fixed Address Mode
+  Memory Address Generation = Incremental Address Mode
+  Transfer Data Size Of Peripheral = 8-bit
+  Transfer Data Size Of Memory = 8-bit
+  Memory 0 Address = 0x00000000
+  Memory 1 Address = 0x00000000
+  Peripheral Address = 0x4000380C
+  Switch Buffer Mode = Disable
+  Memory Buffer Selection = Memory0
+  Multidata Transfer Mode = Disable
+  FIFO Counter Critical Value = 1 Word
+  Peripheral Burst Type = Single
+  Memory Burst Type = Single
+  DMA Request = SPI1_TX
+  Channel = DMA0_CH4
+  Direction = Memory To Peripheral
+  Priority = Middle
+[SPI2_RX / DMA0_CH0]
+  Circular Mode = Disable
+  Transfer Number = 0
+  Peripheral Address Generation = Fixed Address Mode
+  Memory Address Generation = Incremental Address Mode
+  Transfer Data Size Of Peripheral = 8-bit
+  Transfer Data Size Of Memory = 8-bit
+  Memory 0 Address = 0x00000000
+  Memory 1 Address = 0x00000000
+  Peripheral Address = 0x40003C0C
+  Switch Buffer Mode = Disable
+  Memory Buffer Selection = Memory0
+  Multidata Transfer Mode = Disable
+  FIFO Counter Critical Value = 1 Word
+  Peripheral Burst Type = Single
+  Memory Burst Type = Single
+  DMA Request = SPI2_RX
+  Channel = DMA0_CH0
+  Direction = Peripheral To Memory
+  Priority = Middle
+[SPI2_TX / DMA0_CH7]
+  Circular Mode = Disable
+  Transfer Number = 0
+  Peripheral Address Generation = Fixed Address Mode
+  Memory Address Generation = Incremental Address Mode
+  Transfer Data Size Of Peripheral = 8-bit
+  Transfer Data Size Of Memory = 8-bit
+  Memory 0 Address = 0x00000000
+  Memory 1 Address = 0x00000000
+  Peripheral Address = 0x40003C0C
+  Switch Buffer Mode = Disable
+  Memory Buffer Selection = Memory0
+  Multidata Transfer Mode = Disable
+  FIFO Counter Critical Value = 1 Word
+  Peripheral Burst Type = Single
+  Memory Burst Type = Single
+  DMA Request = SPI2_TX
+  Channel = DMA0_CH7
+  Direction = Memory To Peripheral
+  Priority = Middle
+[USART0_RX / DMA1_CH2]
+  Circular Mode = Disable
+  Transfer Number = 0
+  Peripheral Address Generation = Fixed Address Mode
+  Memory Address Generation = Incremental Address Mode
+  Transfer Data Size Of Peripheral = 8-bit
+  Transfer Data Size Of Memory = 8-bit
+  Memory 0 Address = 0x00000000
+  Memory 1 Address = 0x00000000
+  Peripheral Address = 0x40011004
+  Switch Buffer Mode = Disable
+  Memory Buffer Selection = Memory0
+  Multidata Transfer Mode = Disable
+  FIFO Counter Critical Value = 1 Word
+  Peripheral Burst Type = Single
+  Memory Burst Type = Single
+  DMA Request = USART0_RX
+  Channel = DMA1_CH2
+  Direction = Peripheral To Memory
+  Priority = Middle
+[USART0_TX / DMA1_CH7]
+  Circular Mode = Disable
+  Transfer Number = 0
+  Peripheral Address Generation = Fixed Address Mode
+  Memory Address Generation = Incremental Address Mode
+  Transfer Data Size Of Peripheral = 8-bit
+  Transfer Data Size Of Memory = 8-bit
+  Memory 0 Address = 0x00000000
+  Memory 1 Address = 0x00000000
+  Peripheral Address = 0x40011004
+  Switch Buffer Mode = Disable
+  Memory Buffer Selection = Memory0
+  Multidata Transfer Mode = Disable
+  FIFO Counter Critical Value = 1 Word
+  Peripheral Burst Type = Single
+  Memory Burst Type = Single
+  DMA Request = USART0_TX
+  Channel = DMA1_CH7
+  Direction = Memory To Peripheral
+  Priority = Middle
+[USART1_RX / DMA0_CH5]
+  Circular Mode = Disable
+  Transfer Number = 0
+  Peripheral Address Generation = Fixed Address Mode
+  Memory Address Generation = Incremental Address Mode
+  Transfer Data Size Of Peripheral = 8-bit
+  Transfer Data Size Of Memory = 8-bit
+  Memory 0 Address = 0x00000000
+  Memory 1 Address = 0x00000000
+  Peripheral Address = 0x40004404
+  Switch Buffer Mode = Disable
+  Memory Buffer Selection = Memory0
+  Multidata Transfer Mode = Disable
+  FIFO Counter Critical Value = 1 Word
+  Peripheral Burst Type = Single
+  Memory Burst Type = Single
+  DMA Request = USART1_RX
+  Channel = DMA0_CH5
+  Direction = Peripheral To Memory
+  Priority = Middle
+[USART1_TX / DMA0_CH6]
+  Circular Mode = Disable
+  Transfer Number = 0
+  Peripheral Address Generation = Fixed Address Mode
+  Memory Address Generation = Incremental Address Mode
+  Transfer Data Size Of Peripheral = 8-bit
+  Transfer Data Size Of Memory = 8-bit
+  Memory 0 Address = 0x00000000
+  Memory 1 Address = 0x00000000
+  Peripheral Address = 0x40004404
+  Switch Buffer Mode = Disable
+  Memory Buffer Selection = Memory0
+  Multidata Transfer Mode = Disable
+  FIFO Counter Critical Value = 1 Word
+  Peripheral Burst Type = Single
+  Memory Burst Type = Single
+  DMA Request = USART1_TX
+  Channel = DMA0_CH6
+  Direction = Memory To Peripheral
+  Priority = Middle
+
+五、全部已选引脚与 GPIO 参数
+列：引脚 | 功能 | 用户标签 | 模式/上下拉 | 输出类型/速度 | AF | 初始输出
+未选用引脚保持复位状态；引脚速度档位表示驱动能力，不是总线速率。
+ENET 档位按实际 BSP 生效值列出；PD9 在 Release 会由 BSP 改成 LOW。
+PA0 | ADC012_IN0 | MCU_AIN4 | GPIO_MODE_ANALOG/GPIO_PUPD_NONE | - | - | -
+PA1 | ENET_RMII_REF_CLK | - | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_MAX | GPIO_AF_11 | -
+PA2 | ENET_MDIO | - | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_MAX | GPIO_AF_11 | -
+PA3 | ADC012_IN3 | PCB_ID1 | GPIO_MODE_ANALOG/GPIO_PUPD_NONE | - | - | -
+PA4 | ADC01_IN4 | PCB_ID2 | GPIO_MODE_ANALOG/GPIO_PUPD_NONE | - | - | -
+PA5 | GPIO_Input | MCU_FUSE2_DI | GPIO_MODE_INPUT/GPIO_PUPD_NONE | - | - | -
+PA6 | GPIO_Input | MCU_Fr_WRN | GPIO_MODE_INPUT/GPIO_PUPD_NONE | - | - | -
+PA7 | ENET_RMII_CRS_DV | - | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_MAX | GPIO_AF_11 | -
+PA9 | GPIO_Output | MCU_ADDR_DO | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PA10 | GPIO_Output | MCU_HSD_DSEL4 | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PA11 | CAN0_RX | MCU_RKCAN_RX | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | GPIO_AF_9 | -
+PA12 | CAN0_TX | MCU_RKCAN_TX | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | GPIO_AF_9 | -
+PA13 | SWDIO | - | 专用/调试功能/- | - | - | -
+PA14 | SWCLK | - | 专用/调试功能/- | - | - | -
+PB0 | GPIO_Output | MCU_RMII_RESET | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PB1 | GPIO_Input | MCU_DI_RSV1 | GPIO_MODE_INPUT/GPIO_PUPD_NONE | - | - | -
+PB2 | GPIO_Input | MCU_Fr_Act | GPIO_MODE_INPUT/GPIO_PUPD_NONE | - | - | -
+PB3 | SPI0_SCK | - | 见功能/- | - | - | -
+PB4 | SPI0_MISO | - | 见功能/- | - | - | -
+PB5 | SPI0_MOSI | - | 见功能/- | - | - | -
+PB6 | USART0_TX | MCU_AFE_TX | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | GPIO_AF_7 | -
+PB7 | USART0_RX | MCU_AFE_RX | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | GPIO_AF_7 | -
+PB8 | I2C0_SCL | MCU_I2C1_SCL | GPIO_MODE_AF/GPIO_PUPD_PULLUP | GPIO_OTYPE_OD/GPIO_OSPEED_50MHZ | GPIO_AF_4 | -
+PB9 | I2C0_SDA | MCU_I2C1_SDA | GPIO_MODE_AF/GPIO_PUPD_PULLUP | GPIO_OTYPE_OD/GPIO_OSPEED_50MHZ | GPIO_AF_4 | -
+PB10 | SPI1_SCK | MCU_SPI2_SCLK | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | GPIO_AF_5 | -
+PB11 | GPIO_Output | EEP_WP | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | HIGH
+PB12 | CAN1_RX | MCU_INTCAN_RX | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | GPIO_AF_9 | -
+PB13 | CAN1_TX | MCU_INTCAN_TX | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | GPIO_AF_9 | -
+PB14 | SPI1_MISO | MCU_SPI2_MISO | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | GPIO_AF_5 | -
+PB15 | SPI1_MOSI | MCU_SPI2_MOSI | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | GPIO_AF_5 | -
+PC0 | ADC012_IN10 | MCU_AIN1 | GPIO_MODE_ANALOG/GPIO_PUPD_NONE | - | - | -
+PC1 | ENET_MDC | - | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_MAX | GPIO_AF_11 | -
+PC2 | ADC012_IN12 | MCU_AIN2 | GPIO_MODE_ANALOG/GPIO_PUPD_NONE | - | - | -
+PC3 | ADC012_IN13 | MCU_AIN3 | GPIO_MODE_ANALOG/GPIO_PUPD_NONE | - | - | -
+PC4 | ENET_RMII_RXD0 | - | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_MAX | GPIO_AF_11 | -
+PC5 | ENET_RMII_RXD1 | - | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_MAX | GPIO_AF_11 | -
+PC10 | SPI2_SCK | MCU_HV_SPI_SCLK | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | GPIO_AF_6 | -
+PC11 | SPI2_MISO | MCU_HV_SPI_MISO | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | GPIO_AF_6 | -
+PC12 | SPI2_MOSI | MCU_HV_SPI_MOSI | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | GPIO_AF_6 | -
+PC13 | GPIO_Output | MCU_HSD_IN1 | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PC14 | OSC32IN | - | 专用/调试功能/- | - | - | -
+PC15 | OSC32OUT | - | 专用/调试功能/- | - | - | -
+PD0 | GPIO_Input | MCU_POS_RLY_DI | GPIO_MODE_INPUT/GPIO_PUPD_NONE | - | - | -
+PD1 | GPIO_Input | MCU_NEG_RLY_DI | GPIO_MODE_INPUT/GPIO_PUPD_NONE | - | - | -
+PD2 | GPIO_Input | MCU_PCHG_RLY_DI | GPIO_MODE_INPUT/GPIO_PUPD_NONE | - | - | -
+PD3 | GPIO_Input | MCU_QS_DI | GPIO_MODE_INPUT/GPIO_PUPD_NONE | - | - | -
+PD4 | GPIO_Input | MCU_FUSE_DI | GPIO_MODE_INPUT/GPIO_PUPD_NONE | - | - | -
+PD5 | USART1_TX | INTRS485_TX | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | GPIO_AF_7 | -
+PD6 | USART1_RX | INTRS485_RX | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | GPIO_AF_7 | -
+PD7 | GPIO_Output | INTRS485_DIR | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PD8 | GPIO_Output | MCU_Flash_CS | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | HIGH
+PD9 | GPIO_Output | MCU_WDT_EN | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | HIGH
+PD10 | GPIO_Output | MCU_TF_CS | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | HIGH
+PD11 | GPIO_Output | MCU_PESW_CTRL | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PD12 | GPIO_Output | MCU_WDI | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PD13 | GPIO_Input | MCU_P24VIN_RST | GPIO_MODE_INPUT/GPIO_PUPD_NONE | - | - | -
+PD14 | GPIO_Output | MCU_RLY2_CTRL | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PD15 | GPIO_Output | MCU_RLY1_CTRL | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PE0 | GPIO_Output | MCU_HSD_DSEL2 | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PE2 | GPIO_Output | MCU_HSD_IN4 | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PE3 | GPIO_Output | MCU_HSD_IN3 | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PE4 | GPIO_Output | MCU_HSD_DSEL1 | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PE5 | GPIO_Output | MCU_HSD_DEN1 | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PE6 | GPIO_Output | MCU_HSD_IN2 | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PE7 | GPIO_Output | MCU_RLED_CTRL | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PE8 | GPIO_Output | MCU_HV_EN | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PE9 | GPIO_Input | MCU_AFE_WAKE | GPIO_MODE_INPUT/GPIO_PUPD_NONE | - | - | -
+PE10 | GPIO_Output | MCU_AFE_CS2 | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | HIGH
+PE11 | GPIO_Output | MCU_AFE_CS1 | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | HIGH
+PE12 | GPIO_Input | MCU_AFE_INTR | GPIO_MODE_INPUT/GPIO_PUPD_NONE | - | - | -
+PE13 | GPIO_Output | MCU_VPOS_CTRL | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PE14 | GPIO_Input | MCU_AFE_nFault | GPIO_MODE_INPUT/GPIO_PUPD_NONE | - | - | -
+PE15 | GPIO_Output | MCU_IsoSPI_SEL | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PF0 | I2C1_SDA | RTC_SDA | GPIO_MODE_AF/GPIO_PUPD_PULLUP | GPIO_OTYPE_OD/GPIO_OSPEED_50MHZ | GPIO_AF_4 | -
+PF1 | I2C1_SCL | RTC_SCL | GPIO_MODE_AF/GPIO_PUPD_PULLUP | GPIO_OTYPE_OD/GPIO_OSPEED_50MHZ | GPIO_AF_4 | -
+PF2 | GPIO_Input | MCU_RTC_INT | GPIO_MODE_INPUT/GPIO_PUPD_NONE | - | - | -
+PF3 | ADC2_IN9 | MCU_AIN_P24V | GPIO_MODE_ANALOG/GPIO_PUPD_NONE | - | - | -
+PF4 | ADC2_IN14 | MCU_AIN_P12V | GPIO_MODE_ANALOG/GPIO_PUPD_NONE | - | - | -
+PF5 | ADC2_IN15 | MCU_HSD_AN_IS1 | GPIO_MODE_ANALOG/GPIO_PUPD_NONE | - | - | -
+PF6 | ADC2_IN4 | MCU_HSD_AN_IS2 | GPIO_MODE_ANALOG/GPIO_PUPD_NONE | - | - | -
+PF7 | ADC2_IN5 | MCU_YLED_FBK | GPIO_MODE_ANALOG/GPIO_PUPD_NONE | - | - | -
+PF8 | ADC2_IN6 | MCU_GLED_FBK | GPIO_MODE_ANALOG/GPIO_PUPD_NONE | - | - | -
+PF9 | ADC2_IN7 | MCU_RLED_FBK | GPIO_MODE_ANALOG/GPIO_PUPD_NONE | - | - | -
+PF10 | ADC2_IN8 | MCU_AI_NTC_POS | GPIO_MODE_ANALOG/GPIO_PUPD_NONE | - | - | -
+PF11 | GPIO_Input | MCU_DI_RSV2 | GPIO_MODE_INPUT/GPIO_PUPD_NONE | - | - | -
+PF12 | GPIO_Input | MCU_Fr_Flt | GPIO_MODE_INPUT/GPIO_PUPD_NONE | - | - | -
+PF13 | GPIO_Input | MCU_DR_IN | GPIO_MODE_INPUT/GPIO_PUPD_NONE | - | - | -
+PF14 | GPIO_Input | MCU_DI_ADDR | GPIO_MODE_INPUT/GPIO_PUPD_NONE | - | - | -
+PF15 | GPIO_Input | MCU_EPO | GPIO_MODE_INPUT/GPIO_PUPD_NONE | - | - | -
+PG0 | GPIO_Output | MCU_YLED_CTRL | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PG1 | GPIO_Output | MCU_GLED_CTRL | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PG2 | GPIO_Input | MCU_FDCAN_INT | GPIO_MODE_INPUT/GPIO_PUPD_NONE | - | - | -
+PG3 | GPIO_Output | MCU_HSD_IN5 | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PG4 | GPIO_Output | MCU_HSD_IN6 | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PG5 | GPIO_Output | MCU_HSD_DEN2 | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PG6 | GPIO_Output | MCU_HSD_DSEL3 | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PG7 | GPIO_Output | MCU_HSD_IN7 | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PG8 | GPIO_Output | MCU_HSD_IN8 | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PG9 | GPIO_Input | MCU_FAN_DI | GPIO_MODE_INPUT/GPIO_PUPD_NONE | - | - | -
+PG10 | GPIO_Output | MCU_POSMOS_CTRL | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PG11 | ENET_RMII_TX_EN | - | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_MAX | GPIO_AF_11 | -
+PG12 | GPIO_Output | MCU_NEGMOS_CTRL | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PG13 | ENET_RMII_TXD0 | - | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_MAX | GPIO_AF_11 | -
+PG14 | ENET_RMII_TXD1 | - | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_MAX | GPIO_AF_11 | -
+PG15 | GPIO_Output | MCU_FDCAN_CS | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | HIGH
+PH0 | OSCIN | - | 专用/调试功能/- | - | - | -
+PH1 | OSCOUT | - | 专用/调试功能/- | - | - | -
+
+GPIO 特殊状态：PB0 LAN8720 reset 初始 LOW，BSP 拉低30 ms后拉高，再等待20 ms。
+PD9 外部 STWD100 /EN：Debug HIGH 禁用；Release LOW 启用；当前没有喂狗任务。
+其余输出电平保持生成器原配置，未新增 GPIO 外部中断。
+
+六、NVIC 全部已配置中断
+说明：下表为 .gdc 中 Enabled=TRUE 的通路；中断源是否工作见第一节。
+SVC 与 PendSV 在 msd_system_init 的初始优先级均为0；FreeRTOS 启动会将
+PendSV 设置为最低优先级15，SVC按 RTOS 端口处理。核心异常无业务 ISR。
+调用 FreeRTOS FromISR API 的中断优先级数值必须 >=5；ENET=5，
+新配置通用外设与DMA=6，I2C=7；高优先级0的 ECC 不调用 RTOS API。
+
+DMA1 Channel4 Global Interrupt | 抢占=6 | 子优先级=0
+DMA1 Channel1 Global Interrupt | 抢占=6 | 子优先级=0
+DMA1 Channel0 Global Interrupt | 抢占=6 | 子优先级=0
+DMA1 Channel3 Global Interrupt | 抢占=6 | 子优先级=0
+DMA0 Channel3 Global Interrupt | 抢占=6 | 子优先级=0
+DMA0 Channel4 Global Interrupt | 抢占=6 | 子优先级=0
+DMA0 Channel0 Global Interrupt | 抢占=6 | 子优先级=0
+DMA0 Channel7 Global Interrupt | 抢占=6 | 子优先级=0
+DMA1 Channel2 Global Interrupt | 抢占=6 | 子优先级=0
+DMA1 Channel7 Global Interrupt | 抢占=6 | 子优先级=0
+DMA0 Channel5 Global Interrupt | 抢占=6 | 子优先级=0
+DMA0 Channel6 Global Interrupt | 抢占=6 | 子优先级=0
+USART0 Global Interrupt | 抢占=6 | 子优先级=0
+USART1 Global Interrupt | 抢占=6 | 子优先级=0
+SPI0 Global Interrupt | 抢占=6 | 子优先级=0
+SPI1 Global Interrupt | 抢占=6 | 子优先级=0
+SPI2 Global Interrupt | 抢占=6 | 子优先级=0
+ADC Global Interrupt | 抢占=6 | 子优先级=0
+CAN0 Tx Interrupt | 抢占=6 | 子优先级=0
+CAN0 Rx0 Interrupt | 抢占=6 | 子优先级=0
+CAN0 Rx1 Interrupt | 抢占=6 | 子优先级=0
+CAN0 EWMC Interrupt | 抢占=6 | 子优先级=0
+CAN1 Tx Interrupt | 抢占=6 | 子优先级=0
+CAN1 Rx0 Interrupt | 抢占=6 | 子优先级=0
+CAN1 Rx1 Interrupt | 抢占=6 | 子优先级=0
+CAN1 EWMC Interrupt | 抢占=6 | 子优先级=0
+I2C0 Event Interrupt | 抢占=7 | 子优先级=0
+I2C0 Error Interrupt | 抢占=7 | 子优先级=0
+I2C1 Event Interrupt | 抢占=7 | 子优先级=0
+I2C1 Error Interrupt | 抢占=7 | 子优先级=0
+Non Maskable Interrupt | 抢占=0 | 子优先级=0
+Hardfault Interrupt | 抢占=0 | 子优先级=0
+System Service Call Via SWI Instruction | 抢占=0 | 子优先级=0
+Pendable Request For System Service | 抢占=0 | 子优先级=0
+System Tick Timer | 抢占=15 | 子优先级=0
+Ethernet Global Interrupt | 抢占=5 | 子优先级=0
+SYSCFG SRAM ECC Error Interrupt | 抢占=0 | 子优先级=0
+
+七、ENET/LAN8720 实际运行配置
+RMII：PA1 REF_CLK(外部50 MHz输入)，PA2 MDIO，PC1 MDC，PA7 CRS_DV，
+      PC4 RXD0、PC5 RXD1、PG11 TX_EN、PG13 TXD0、PG14 TXD1；AF11。
+PB0 为模块复位输出。MDC 在 HCLK=200 MHz 时 /102，约1.961 MHz。
+LAN8720 地址扫描0和1；ID1=0x0007；ID2按0xFFF0掩码匹配0xC0F0。
+开启自动协商；每250 ms轮询链路，读取协商出的10/100M及半/全双工。
+MAC 初始10M半双工，链路建立后根据 PHY 协商结果更新并启用收发。
+ENET DMA：普通描述符链式，RX/TX各5项，每缓冲区1524字节；32 beat，
+固定 burst，地址对齐，RX:TX仲裁2:1，收发 store-and-forward。
+校验和由 lwIP 软件生成/校验；没有启用硬件校验和卸载。
+ENET_IRQn=5；创建RX信号量和接收任务、建立描述符后才打开 RIE/NIE。
+ENET ISR 发信号量并清除 RS/NI，唤醒接收任务；使用 RTOS FromISR API。
+ENET 使用自带 DMA，不消耗 DMA0/1 的任何通道。
+注意：生成器后面的通用 ENET 初始化段在现有 user code 适配返回后不会执行。
+运行中以 src/bsp/bsp_enet.c 与 bsp_ethernetif.c 为准，不能把 SDK 默认
+PHY_TYPE=DP83848/PHY_ADDRESS=1 当成当前插件配置。
+
+八、FreeRTOS 与 lwIP
+FreeRTOS 11.1.0，抢占式，动态分配；tick=1000 Hz；任务优先级数=8。
+最小栈=130个32位字；RTOS heap实际=12 KiB (app_freertos_config.h覆盖)。
+软件定时器开，定时器任务优先级2/栈128字/队列长度10。
+默认任务优先级1、栈260字；DHCP任务优先级4、栈260字，
+在投递启动请求后删除自身；默认任务在启动lwIP/DHCP后删除自身。
+lwIP tcpip任务优先级6；TCPIP_THREAD_STACKSIZE实际2048字节，经port换算。
+ENET输入任务优先级5，栈350字。没有新增 ADC/CAN/I2C/SPI/USART 任务。
+lwIP 2.2.1，NO_SYS=0，SYS_LIGHTWEIGHT_PROT实际=1；MEM_SIZE=15360字节。
+启用DHCP、ARP、ICMP、TCP、UDP；DNS、socket、netconn均关闭。
+TCP MSS1460，发送缓冲2920，接收窗口2920，发送队列12；PBUF池10项，
+每项1500字节；TCPIP邮箱5；中间件完整预置项见附录。
+静态回退地址：172.30.1.154；掩码255.255.0.0；网关10.50.3.1。
+MAC：00:00:00:00:00:00。这些是现有 app_net_config.h 参数，本次未改。
+当前回退网关不在静态IP子网内，MAC也尚非有效独立地址，正式组网需配置。
+生成的 LWIP/Inc/main.h 还有10.50.3.210/24的默认值；当前个人网络实现
+使用 app_net_config.h，所以运行时以本节的172.30.1.154/16为准。
+
+九、无头使用、验证与边界
+命令（从工程目录执行）：
+  powershell -ExecutionPolicy Bypass -File .	ools\eb-headless.ps1
+仅生成：增加 -Action Generate；仅构建：增加 -Action Build。
+可指定 -EbHome 与 -Project；默认构建 GD ARM MCU Debug。
+每次使用独立临时 Eclipse workspace，不打开工作台、不修改 EB 安装目录。
+EB 原版提供 headless build；本工程的 Java 桥接调用其原生 .gdc 读取和
+代码生成器，绑定无窗口时钟控件，并加载 DMA 枚举定义。
+脚本首次下载 Eclipse ECJ 3.33.0 编译器并校验固定 SHA256，随后使用缓存。
+这是针对 EB 1.5.11 内部接口的适配，升级 EB 后需要复核。
+2026-11-30 验证：EB原生生成返回 GENERATE_SUCESS；Debug clean build
+完成，0 errors / 0 warnings；生成 ELF/BIN/HEX，BIN=87768字节。
+重复无头生成验证：main/init/it/对应头文件逐字节一致；src/app、src/bsp
+及原有 user code 区域全部保留；12路DMA映射通过EB资源表逐项校验。
+本次没有烧录或实机测试；之前可以 ping 通是用户反馈，本次修改后需复测。
+新增空ISR尚未实现业务收发；不能仅因 NVIC/DMA 已配置就视作驱动已完成。
+
+附录A：生成器当前初始化调用明细（含默认寄存器预置值）
+这里完整列出 init 函数，便于核对摘要没有展开的选项；不列 deinit。
+ENET 通用 init 段不可达，实际初始化见附录B。
+
+
+[msd_system_init]
+    rcu_periph_clock_enable(RCU_SYSCFG);
+    nvic_priority_group_set(NVIC_PRIGROUP_PRE4_SUB0);
+    nvic_exception_irq_enable(SVCall_IRQn, 0, 0);
+    nvic_exception_irq_enable(PendSV_IRQn, 0, 0);
+    nvic_exception_irq_enable(SysTick_IRQn, 15, 0);
+    nvic_irq_enable(SYSCFG_SRAM_ECC_ER_IRQn, 0, 0);
+
+[msd_clock_init]
+    uint32_t saved_primask = __get_PRIMASK();
+    __disable_irq();
+    rcu_osci_on(RCU_HXTAL);
+    while (rcu_osci_stab_wait(RCU_HXTAL) != SUCCESS);
+    RCU_APB1EN |= RCU_APB1EN_PMUEN;
+    PMU_CTL |= PMU_CTL_LDOVS;
+    rcu_ahb_clock_config(RCU_AHB_CKSYS_DIV1);
+    rcu_apb1_clock_config(RCU_APB1_CKAHB_DIV4);
+    rcu_apb2_clock_config(RCU_APB2_CKAHB_DIV4);
+    rcu_pll_config(RCU_PLLSRC_HXTAL, (20U), (400U), (2U), (4U));
+    rcu_osci_on(RCU_PLL_CK);
+    while (rcu_osci_stab_wait(RCU_PLL_CK) != SUCCESS);
+    PMU_CTL |= PMU_CTL_HDEN;
+    while (0U == (PMU_CS & PMU_CS_HDRF)) {}
+    PMU_CTL |= PMU_CTL_HDS;
+    while (0U == (PMU_CS & PMU_CS_HDSRF)) {}
+    rcu_system_clock_source_config(RCU_CKSYSSRC_PLLP);
+    while (RCU_SCSS_PLLP != rcu_system_clock_source_get());
+    SystemCoreClockUpdate();
+    if (SysTick_Config(SystemCoreClock / 1000U))
+    {
+        while (1);
+    }
+    systick_clksource_set(SYSTICK_CLKSOURCE_HCLK);
+    bsp_board_stop_boot_tick();
+    __set_PRIMASK(saved_primask);
+
+[msd_dma_init]
+    rcu_periph_clock_enable(RCU_DMA0);
+    rcu_periph_clock_enable(RCU_DMA1);
+    nvic_irq_enable(DMA0_Channel0_IRQn, 6, 0);
+    nvic_irq_enable(DMA0_Channel3_IRQn, 6, 0);
+    nvic_irq_enable(DMA0_Channel4_IRQn, 6, 0);
+    nvic_irq_enable(DMA0_Channel5_IRQn, 6, 0);
+    nvic_irq_enable(DMA0_Channel6_IRQn, 6, 0);
+    nvic_irq_enable(DMA1_Channel0_IRQn, 6, 0);
+    nvic_irq_enable(DMA1_Channel1_IRQn, 6, 0);
+    nvic_irq_enable(DMA1_Channel2_IRQn, 6, 0);
+    nvic_irq_enable(DMA1_Channel3_IRQn, 6, 0);
+    nvic_irq_enable(DMA1_Channel4_IRQn, 6, 0);
+    nvic_irq_enable(DMA1_Channel7_IRQn, 6, 0);
+    nvic_irq_enable(DMA0_Channel7_IRQn, 6, 0);
+
+[msd_gpio_init]
+    rcu_periph_clock_enable(RCU_GPIOG);
+    rcu_periph_clock_enable(RCU_GPIOD);
+    rcu_periph_clock_enable(RCU_GPIOC);
+    rcu_periph_clock_enable(RCU_GPIOF);
+    rcu_periph_clock_enable(RCU_GPIOE);
+    rcu_periph_clock_enable(RCU_GPIOB);
+    rcu_periph_clock_enable(RCU_GPIOA);
+    gpio_mode_set(MCU_Fr_Act_B2_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_Fr_Act_B2_PIN);
+    gpio_bit_reset(MCU_YLED_CTRL_G0_GPIO_PORT, MCU_YLED_CTRL_G0_PIN);
+    gpio_mode_set(MCU_YLED_CTRL_G0_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_YLED_CTRL_G0_PIN);
+    gpio_output_options_set(MCU_YLED_CTRL_G0_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_YLED_CTRL_G0_PIN);
+    gpio_mode_set(MCU_FDCAN_INT_G2_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_FDCAN_INT_G2_PIN);
+    gpio_bit_reset(MCU_GLED_CTRL_G1_GPIO_PORT, MCU_GLED_CTRL_G1_PIN);
+    gpio_mode_set(MCU_GLED_CTRL_G1_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_GLED_CTRL_G1_PIN);
+    gpio_output_options_set(MCU_GLED_CTRL_G1_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_GLED_CTRL_G1_PIN);
+    gpio_bit_reset(MCU_HSD_IN6_G4_GPIO_PORT, MCU_HSD_IN6_G4_PIN);
+    gpio_mode_set(MCU_HSD_IN6_G4_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HSD_IN6_G4_PIN);
+    gpio_output_options_set(MCU_HSD_IN6_G4_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HSD_IN6_G4_PIN);
+    gpio_bit_reset(MCU_HSD_IN5_G3_GPIO_PORT, MCU_HSD_IN5_G3_PIN);
+    gpio_mode_set(MCU_HSD_IN5_G3_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HSD_IN5_G3_PIN);
+    gpio_output_options_set(MCU_HSD_IN5_G3_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HSD_IN5_G3_PIN);
+    gpio_bit_reset(MCU_HSD_DSEL3_G6_GPIO_PORT, MCU_HSD_DSEL3_G6_PIN);
+    gpio_mode_set(MCU_HSD_DSEL3_G6_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HSD_DSEL3_G6_PIN);
+    gpio_output_options_set(MCU_HSD_DSEL3_G6_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HSD_DSEL3_G6_PIN);
+    gpio_bit_reset(MCU_HSD_DEN2_G5_GPIO_PORT, MCU_HSD_DEN2_G5_PIN);
+    gpio_mode_set(MCU_HSD_DEN2_G5_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HSD_DEN2_G5_PIN);
+    gpio_output_options_set(MCU_HSD_DEN2_G5_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HSD_DEN2_G5_PIN);
+    gpio_bit_reset(MCU_HSD_IN8_G8_GPIO_PORT, MCU_HSD_IN8_G8_PIN);
+    gpio_mode_set(MCU_HSD_IN8_G8_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HSD_IN8_G8_PIN);
+    gpio_output_options_set(MCU_HSD_IN8_G8_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HSD_IN8_G8_PIN);
+    gpio_bit_reset(MCU_HSD_IN7_G7_GPIO_PORT, MCU_HSD_IN7_G7_PIN);
+    gpio_mode_set(MCU_HSD_IN7_G7_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HSD_IN7_G7_PIN);
+    gpio_output_options_set(MCU_HSD_IN7_G7_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HSD_IN7_G7_PIN);
+    gpio_mode_set(MCU_FAN_DI_G9_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_FAN_DI_G9_PIN);
+    gpio_bit_reset(MCU_WDI_D12_GPIO_PORT, MCU_WDI_D12_PIN);
+    gpio_mode_set(MCU_WDI_D12_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_WDI_D12_PIN);
+    gpio_output_options_set(MCU_WDI_D12_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_WDI_D12_PIN);
+    gpio_bit_reset(MCU_PESW_CTRL_D11_GPIO_PORT, MCU_PESW_CTRL_D11_PIN);
+    gpio_mode_set(MCU_PESW_CTRL_D11_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_PESW_CTRL_D11_PIN);
+    gpio_output_options_set(MCU_PESW_CTRL_D11_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_PESW_CTRL_D11_PIN);
+    gpio_mode_set(MCU_Fr_Flt_F12_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_Fr_Flt_F12_PIN);
+    gpio_bit_reset(MCU_RLY2_CTRL_D14_GPIO_PORT, MCU_RLY2_CTRL_D14_PIN);
+    gpio_mode_set(MCU_RLY2_CTRL_D14_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_RLY2_CTRL_D14_PIN);
+    gpio_output_options_set(MCU_RLY2_CTRL_D14_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_RLY2_CTRL_D14_PIN);
+    gpio_mode_set(MCU_DI_RSV2_F11_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_DI_RSV2_F11_PIN);
+    gpio_mode_set(MCU_P24VIN_RST_D13_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_P24VIN_RST_D13_PIN);
+    gpio_bit_set(MCU_TF_CS_D10_GPIO_PORT, MCU_TF_CS_D10_PIN);
+    gpio_mode_set(MCU_TF_CS_D10_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_TF_CS_D10_PIN);
+    gpio_output_options_set(MCU_TF_CS_D10_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_TF_CS_D10_PIN);
+    gpio_bit_set(EEP_WP_B11_GPIO_PORT, EEP_WP_B11_PIN);
+    gpio_mode_set(EEP_WP_B11_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, EEP_WP_B11_PIN);
+    gpio_output_options_set(EEP_WP_B11_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, EEP_WP_B11_PIN);
+    gpio_mode_set(MCU_DI_ADDR_F14_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_DI_ADDR_F14_PIN);
+    gpio_mode_set(MCU_NEG_RLY_DI_D1_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_NEG_RLY_DI_D1_PIN);
+    gpio_mode_set(MCU_DR_IN_F13_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_DR_IN_F13_PIN);
+    gpio_bit_reset(MCU_RLY1_CTRL_D15_GPIO_PORT, MCU_RLY1_CTRL_D15_PIN);
+    gpio_mode_set(MCU_RLY1_CTRL_D15_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_RLY1_CTRL_D15_PIN);
+    gpio_output_options_set(MCU_RLY1_CTRL_D15_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_RLY1_CTRL_D15_PIN);
+    gpio_mode_set(MCU_POS_RLY_DI_D0_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_POS_RLY_DI_D0_PIN);
+    gpio_mode_set(MCU_QS_DI_D3_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_QS_DI_D3_PIN);
+    gpio_mode_set(MCU_EPO_F15_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_EPO_F15_PIN);
+    gpio_mode_set(MCU_PCHG_RLY_DI_D2_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_PCHG_RLY_DI_D2_PIN);
+    gpio_mode_set(MCU_FUSE_DI_D4_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_FUSE_DI_D4_PIN);
+    gpio_bit_reset(INTRS485_DIR_D7_GPIO_PORT, INTRS485_DIR_D7_PIN);
+    gpio_mode_set(INTRS485_DIR_D7_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, INTRS485_DIR_D7_PIN);
+    gpio_output_options_set(INTRS485_DIR_D7_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, INTRS485_DIR_D7_PIN);
+    gpio_bit_set(MCU_WDT_EN_D9_GPIO_PORT, MCU_WDT_EN_D9_PIN);
+    gpio_mode_set(MCU_WDT_EN_D9_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_WDT_EN_D9_PIN);
+    gpio_output_options_set(MCU_WDT_EN_D9_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_WDT_EN_D9_PIN);
+    gpio_bit_set(MCU_Flash_CS_D8_GPIO_PORT, MCU_Flash_CS_D8_PIN);
+    gpio_mode_set(MCU_Flash_CS_D8_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_Flash_CS_D8_PIN);
+    gpio_output_options_set(MCU_Flash_CS_D8_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_Flash_CS_D8_PIN);
+    gpio_bit_reset(MCU_HSD_DSEL2_E0_GPIO_PORT, MCU_HSD_DSEL2_E0_PIN);
+    gpio_mode_set(MCU_HSD_DSEL2_E0_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HSD_DSEL2_E0_PIN);
+    gpio_output_options_set(MCU_HSD_DSEL2_E0_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HSD_DSEL2_E0_PIN);
+    gpio_bit_reset(MCU_HSD_IN4_E2_GPIO_PORT, MCU_HSD_IN4_E2_PIN);
+    gpio_mode_set(MCU_HSD_IN4_E2_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HSD_IN4_E2_PIN);
+    gpio_output_options_set(MCU_HSD_IN4_E2_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HSD_IN4_E2_PIN);
+    gpio_bit_reset(MCU_HSD_DSEL1_E4_GPIO_PORT, MCU_HSD_DSEL1_E4_PIN);
+    gpio_mode_set(MCU_HSD_DSEL1_E4_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HSD_DSEL1_E4_PIN);
+    gpio_output_options_set(MCU_HSD_DSEL1_E4_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HSD_DSEL1_E4_PIN);
+    gpio_bit_reset(MCU_HSD_IN3_E3_GPIO_PORT, MCU_HSD_IN3_E3_PIN);
+    gpio_mode_set(MCU_HSD_IN3_E3_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HSD_IN3_E3_PIN);
+    gpio_output_options_set(MCU_HSD_IN3_E3_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HSD_IN3_E3_PIN);
+    gpio_bit_reset(MCU_HSD_IN2_E6_GPIO_PORT, MCU_HSD_IN2_E6_PIN);
+    gpio_mode_set(MCU_HSD_IN2_E6_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HSD_IN2_E6_PIN);
+    gpio_output_options_set(MCU_HSD_IN2_E6_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HSD_IN2_E6_PIN);
+    gpio_bit_reset(MCU_HSD_DEN1_E5_GPIO_PORT, MCU_HSD_DEN1_E5_PIN);
+    gpio_mode_set(MCU_HSD_DEN1_E5_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HSD_DEN1_E5_PIN);
+    gpio_output_options_set(MCU_HSD_DEN1_E5_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HSD_DEN1_E5_PIN);
+    gpio_bit_reset(MCU_HV_EN_E8_GPIO_PORT, MCU_HV_EN_E8_PIN);
+    gpio_mode_set(MCU_HV_EN_E8_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HV_EN_E8_PIN);
+    gpio_output_options_set(MCU_HV_EN_E8_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HV_EN_E8_PIN);
+    gpio_bit_reset(MCU_RLED_CTRL_E7_GPIO_PORT, MCU_RLED_CTRL_E7_PIN);
+    gpio_mode_set(MCU_RLED_CTRL_E7_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_RLED_CTRL_E7_PIN);
+    gpio_output_options_set(MCU_RLED_CTRL_E7_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_RLED_CTRL_E7_PIN);
+    gpio_mode_set(MCU_Fr_WRN_A6_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_Fr_WRN_A6_PIN);
+    gpio_mode_set(MCU_FUSE2_DI_A5_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_FUSE2_DI_A5_PIN);
+    gpio_mode_set(MCU_AFE_WAKE_E9_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_AFE_WAKE_E9_PIN);
+    gpio_bit_reset(MCU_ADDR_DO_A9_GPIO_PORT, MCU_ADDR_DO_A9_PIN);
+    gpio_mode_set(MCU_ADDR_DO_A9_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_ADDR_DO_A9_PIN);
+    gpio_output_options_set(MCU_ADDR_DO_A9_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_ADDR_DO_A9_PIN);
+    gpio_bit_reset(MCU_HSD_IN1_C13_GPIO_PORT, MCU_HSD_IN1_C13_PIN);
+    gpio_mode_set(MCU_HSD_IN1_C13_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HSD_IN1_C13_PIN);
+    gpio_output_options_set(MCU_HSD_IN1_C13_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HSD_IN1_C13_PIN);
+    gpio_bit_set(MCU_AFE_CS1_E11_GPIO_PORT, MCU_AFE_CS1_E11_PIN);
+    gpio_mode_set(MCU_AFE_CS1_E11_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_AFE_CS1_E11_PIN);
+    gpio_output_options_set(MCU_AFE_CS1_E11_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_AFE_CS1_E11_PIN);
+    gpio_bit_set(MCU_AFE_CS2_E10_GPIO_PORT, MCU_AFE_CS2_E10_PIN);
+    gpio_mode_set(MCU_AFE_CS2_E10_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_AFE_CS2_E10_PIN);
+    gpio_output_options_set(MCU_AFE_CS2_E10_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_AFE_CS2_E10_PIN);
+    gpio_bit_reset(MCU_VPOS_CTRL_E13_GPIO_PORT, MCU_VPOS_CTRL_E13_PIN);
+    gpio_mode_set(MCU_VPOS_CTRL_E13_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_VPOS_CTRL_E13_PIN);
+    gpio_output_options_set(MCU_VPOS_CTRL_E13_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_VPOS_CTRL_E13_PIN);
+    gpio_mode_set(MCU_AFE_INTR_E12_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_AFE_INTR_E12_PIN);
+    gpio_bit_reset(MCU_POSMOS_CTRL_G10_GPIO_PORT, MCU_POSMOS_CTRL_G10_PIN);
+    gpio_mode_set(MCU_POSMOS_CTRL_G10_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_POSMOS_CTRL_G10_PIN);
+    gpio_output_options_set(MCU_POSMOS_CTRL_G10_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_POSMOS_CTRL_G10_PIN);
+    gpio_bit_reset(MCU_HSD_DSEL4_A10_GPIO_PORT, MCU_HSD_DSEL4_A10_PIN);
+    gpio_mode_set(MCU_HSD_DSEL4_A10_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HSD_DSEL4_A10_PIN);
+    gpio_output_options_set(MCU_HSD_DSEL4_A10_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HSD_DSEL4_A10_PIN);
+    gpio_bit_reset(MCU_IsoSPI_SEL_E15_GPIO_PORT, MCU_IsoSPI_SEL_E15_PIN);
+    gpio_mode_set(MCU_IsoSPI_SEL_E15_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_IsoSPI_SEL_E15_PIN);
+    gpio_output_options_set(MCU_IsoSPI_SEL_E15_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_IsoSPI_SEL_E15_PIN);
+    gpio_mode_set(MCU_RTC_INT_F2_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_RTC_INT_F2_PIN);
+    gpio_mode_set(MCU_AFE_nFault_E14_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_AFE_nFault_E14_PIN);
+    gpio_bit_reset(MCU_NEGMOS_CTRL_G12_GPIO_PORT, MCU_NEGMOS_CTRL_G12_PIN);
+    gpio_mode_set(MCU_NEGMOS_CTRL_G12_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_NEGMOS_CTRL_G12_PIN);
+    gpio_output_options_set(MCU_NEGMOS_CTRL_G12_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_NEGMOS_CTRL_G12_PIN);
+    gpio_mode_set(MCU_DI_RSV1_B1_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_DI_RSV1_B1_PIN);
+    gpio_bit_set(MCU_FDCAN_CS_G15_GPIO_PORT, MCU_FDCAN_CS_G15_PIN);
+    gpio_mode_set(MCU_FDCAN_CS_G15_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_FDCAN_CS_G15_PIN);
+    gpio_output_options_set(MCU_FDCAN_CS_G15_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_FDCAN_CS_G15_PIN);
+    gpio_bit_reset(MCU_RMII_RESET_B0_GPIO_PORT, MCU_RMII_RESET_B0_PIN);
+    gpio_mode_set(MCU_RMII_RESET_B0_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_RMII_RESET_B0_PIN);
+    gpio_output_options_set(MCU_RMII_RESET_B0_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_RMII_RESET_B0_PIN);
+    bsp_board_configure_watchdog();
+
+[msd_adc0_init]
+    dma_single_data_parameter_struct adc0_dma_single_data_parameter;
+    rcu_periph_clock_enable(RCU_ADC0);
+    gpio_mode_set(PCB_ID2_A4_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, PCB_ID2_A4_PIN);
+    gpio_mode_set(PCB_ID1_A3_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, PCB_ID1_A3_PIN);
+    adc_sync_mode_config(ADC_SYNC_MODE_INDEPENDENT);
+    adc_sync_dma_config(ADC_SYNC_DMA_DISABLE);
+    adc_sync_delay_config(ADC_SYNC_DELAY_5CYCLE);
+    adc_clock_config(ADC_ADCCK_PCLK2_DIV2);
+    adc_oversample_mode_config(ADC0, ADC_OVERSAMPLING_ALL_CONVERT, ADC_OVERSAMPLING_SHIFT_NONE, ADC_OVERSAMPLING_RATIO_MUL2);
+    adc_data_alignment_config(ADC0, ADC_DATAALIGN_RIGHT);
+    adc_resolution_config(ADC0, ADC_RESOLUTION_12B);
+    adc_channel_length_config(ADC0, ADC_ROUTINE_CHANNEL, 2);
+    adc_special_function_config(ADC0, ADC_SCAN_MODE, ENABLE);
+    adc_routine_channel_config(ADC0, 0, ADC_CHANNEL_3, ADC_SAMPLETIME_3);
+    adc_routine_channel_config(ADC0, 1, ADC_CHANNEL_4, ADC_SAMPLETIME_3);
+    adc_external_trigger_config(ADC0, ADC_ROUTINE_CHANNEL, EXTERNAL_TRIGGER_DISABLE);
+    adc_watchdog_threshold_config(ADC0, 0, 4095);
+    dma_single_data_para_struct_init(&adc0_dma_single_data_parameter);
+    adc0_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
+    adc0_dma_single_data_parameter.memory0_addr = 0x00000000;
+    adc0_dma_single_data_parameter.periph_addr = 0x4001204C;
+    adc0_dma_single_data_parameter.memory_inc = DMA_MEMORY_INCREASE_ENABLE;
+    adc0_dma_single_data_parameter.periph_memory_width = DMA_PERIPH_WIDTH_16BIT;
+    adc0_dma_single_data_parameter.direction = DMA_PERIPH_TO_MEMORY;
+    adc0_dma_single_data_parameter.number = 0;
+    adc0_dma_single_data_parameter.priority = DMA_PRIORITY_HIGH;
+    dma_single_data_mode_init(DMA1, DMA_CH4, &adc0_dma_single_data_parameter);
+    dma_circulation_enable(DMA1, DMA_CH4);
+    dma_channel_subperipheral_select(DMA1, DMA_CH4, DMA_SUBPERI0);
+    dma_switch_buffer_mode_enable(DMA1, DMA_CH4, DISABLE);
+    nvic_irq_enable(ADC_IRQn, 6, 0);
+
+[msd_adc2_init]
+    dma_single_data_parameter_struct adc2_dma_single_data_parameter;
+    rcu_periph_clock_enable(RCU_ADC2);
+    gpio_mode_set(MCU_YLED_FBK_F7_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, MCU_YLED_FBK_F7_PIN);
+    gpio_mode_set(MCU_AI_NTC_POS_F10_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, MCU_AI_NTC_POS_F10_PIN);
+    gpio_mode_set(MCU_HSD_AN_IS2_F6_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, MCU_HSD_AN_IS2_F6_PIN);
+    gpio_mode_set(MCU_AIN3_C3_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, MCU_AIN3_C3_PIN);
+    gpio_mode_set(MCU_RLED_FBK_F9_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, MCU_RLED_FBK_F9_PIN);
+    gpio_mode_set(MCU_GLED_FBK_F8_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, MCU_GLED_FBK_F8_PIN);
+    gpio_mode_set(MCU_AIN_P24V_F3_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, MCU_AIN_P24V_F3_PIN);
+    gpio_mode_set(MCU_AIN1_C0_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, MCU_AIN1_C0_PIN);
+    gpio_mode_set(MCU_HSD_AN_IS1_F5_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, MCU_HSD_AN_IS1_F5_PIN);
+    gpio_mode_set(MCU_AIN2_C2_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, MCU_AIN2_C2_PIN);
+    gpio_mode_set(MCU_AIN4_A0_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, MCU_AIN4_A0_PIN);
+    gpio_mode_set(MCU_AIN_P12V_F4_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, MCU_AIN_P12V_F4_PIN);
+    adc_sync_mode_config(ADC_SYNC_MODE_INDEPENDENT);
+    adc_sync_dma_config(ADC_SYNC_DMA_DISABLE);
+    adc_sync_delay_config(ADC_SYNC_DELAY_5CYCLE);
+    adc_clock_config(ADC_ADCCK_PCLK2_DIV2);
+    adc_oversample_mode_config(ADC2, ADC_OVERSAMPLING_ALL_CONVERT, ADC_OVERSAMPLING_SHIFT_NONE, ADC_OVERSAMPLING_RATIO_MUL2);
+    adc_data_alignment_config(ADC2, ADC_DATAALIGN_RIGHT);
+    adc_resolution_config(ADC2, ADC_RESOLUTION_12B);
+    adc_channel_length_config(ADC2, ADC_ROUTINE_CHANNEL, 12);
+    adc_special_function_config(ADC2, ADC_SCAN_MODE, ENABLE);
+    adc_routine_channel_config(ADC2, 0, ADC_CHANNEL_0, ADC_SAMPLETIME_3);
+    adc_routine_channel_config(ADC2, 1, ADC_CHANNEL_4, ADC_SAMPLETIME_3);
+    adc_routine_channel_config(ADC2, 2, ADC_CHANNEL_5, ADC_SAMPLETIME_3);
+    adc_routine_channel_config(ADC2, 3, ADC_CHANNEL_6, ADC_SAMPLETIME_3);
+    adc_routine_channel_config(ADC2, 4, ADC_CHANNEL_7, ADC_SAMPLETIME_3);
+    adc_routine_channel_config(ADC2, 5, ADC_CHANNEL_8, ADC_SAMPLETIME_3);
+    adc_routine_channel_config(ADC2, 6, ADC_CHANNEL_9, ADC_SAMPLETIME_3);
+    adc_routine_channel_config(ADC2, 7, ADC_CHANNEL_10, ADC_SAMPLETIME_3);
+    adc_routine_channel_config(ADC2, 8, ADC_CHANNEL_12, ADC_SAMPLETIME_3);
+    adc_routine_channel_config(ADC2, 9, ADC_CHANNEL_13, ADC_SAMPLETIME_3);
+    adc_routine_channel_config(ADC2, 10, ADC_CHANNEL_14, ADC_SAMPLETIME_3);
+    adc_routine_channel_config(ADC2, 11, ADC_CHANNEL_15, ADC_SAMPLETIME_3);
+    adc_external_trigger_config(ADC2, ADC_ROUTINE_CHANNEL, EXTERNAL_TRIGGER_DISABLE);
+    adc_watchdog_threshold_config(ADC2, 0, 4095);
+    dma_single_data_para_struct_init(&adc2_dma_single_data_parameter);
+    adc2_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
+    adc2_dma_single_data_parameter.memory0_addr = 0x00000000;
+    adc2_dma_single_data_parameter.periph_addr = 0x4001224C;
+    adc2_dma_single_data_parameter.memory_inc = DMA_MEMORY_INCREASE_ENABLE;
+    adc2_dma_single_data_parameter.periph_memory_width = DMA_PERIPH_WIDTH_16BIT;
+    adc2_dma_single_data_parameter.direction = DMA_PERIPH_TO_MEMORY;
+    adc2_dma_single_data_parameter.number = 0;
+    adc2_dma_single_data_parameter.priority = DMA_PRIORITY_HIGH;
+    dma_single_data_mode_init(DMA1, DMA_CH1, &adc2_dma_single_data_parameter);
+    dma_circulation_enable(DMA1, DMA_CH1);
+    dma_channel_subperipheral_select(DMA1, DMA_CH1, DMA_SUBPERI2);
+    dma_switch_buffer_mode_enable(DMA1, DMA_CH1, DISABLE);
+    nvic_irq_enable(ADC_IRQn, 6, 0);
+
+[msd_can0_init]
+    can_parameter_struct can0_parameter;
+    rcu_periph_clock_enable(RCU_CAN0);
+    gpio_af_set(MCU_RKCAN_RX_A11_GPIO_PORT, GPIO_AF_9, MCU_RKCAN_RX_A11_PIN);
+    gpio_mode_set(MCU_RKCAN_RX_A11_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_NONE, MCU_RKCAN_RX_A11_PIN);
+    gpio_output_options_set(MCU_RKCAN_RX_A11_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_RKCAN_RX_A11_PIN);
+    gpio_af_set(MCU_RKCAN_TX_A12_GPIO_PORT, GPIO_AF_9, MCU_RKCAN_TX_A12_PIN);
+    gpio_mode_set(MCU_RKCAN_TX_A12_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_NONE, MCU_RKCAN_TX_A12_PIN);
+    gpio_output_options_set(MCU_RKCAN_TX_A12_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_RKCAN_TX_A12_PIN);
+    can_struct_para_init(CAN_INIT_STRUCT, &can0_parameter);
+    can0_parameter.working_mode = CAN_NORMAL_MODE;
+    can0_parameter.time_triggered = DISABLE;
+    can0_parameter.auto_bus_off_recovery = DISABLE;
+    can0_parameter.auto_wake_up = DISABLE;
+    can0_parameter.auto_retrans = DISABLE;
+    can0_parameter.rec_fifo_overwrite = DISABLE;
+    can0_parameter.trans_fifo_order = DISABLE;
+    can0_parameter.prescaler = 9;
+    can0_parameter.resync_jump_width = CAN_BT_SJW_1TQ;
+    can0_parameter.time_segment_1 = CAN_BT_BS1_3TQ;
+    can0_parameter.time_segment_2 = CAN_BT_BS2_2TQ;
+    can_init(CAN0, &can0_parameter);
+    can1_filter_start_bank(14);
+    nvic_irq_enable(CAN0_TX_IRQn, 6, 0);
+    nvic_irq_enable(CAN0_RX0_IRQn, 6, 0);
+    nvic_irq_enable(CAN0_RX1_IRQn, 6, 0);
+    nvic_irq_enable(CAN0_EWMC_IRQn, 6, 0);
+
+[msd_can1_init]
+    can_parameter_struct can1_parameter;
+    rcu_periph_clock_enable(RCU_CAN1);
+    gpio_af_set(MCU_INTCAN_TX_B13_GPIO_PORT, GPIO_AF_9, MCU_INTCAN_TX_B13_PIN);
+    gpio_mode_set(MCU_INTCAN_TX_B13_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_NONE, MCU_INTCAN_TX_B13_PIN);
+    gpio_output_options_set(MCU_INTCAN_TX_B13_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_INTCAN_TX_B13_PIN);
+    gpio_af_set(MCU_INTCAN_RX_B12_GPIO_PORT, GPIO_AF_9, MCU_INTCAN_RX_B12_PIN);
+    gpio_mode_set(MCU_INTCAN_RX_B12_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_NONE, MCU_INTCAN_RX_B12_PIN);
+    gpio_output_options_set(MCU_INTCAN_RX_B12_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_INTCAN_RX_B12_PIN);
+    can_struct_para_init(CAN_INIT_STRUCT, &can1_parameter);
+    can1_parameter.working_mode = CAN_NORMAL_MODE;
+    can1_parameter.time_triggered = DISABLE;
+    can1_parameter.auto_bus_off_recovery = DISABLE;
+    can1_parameter.auto_wake_up = DISABLE;
+    can1_parameter.auto_retrans = DISABLE;
+    can1_parameter.rec_fifo_overwrite = DISABLE;
+    can1_parameter.trans_fifo_order = DISABLE;
+    can1_parameter.prescaler = 9;
+    can1_parameter.resync_jump_width = CAN_BT_SJW_1TQ;
+    can1_parameter.time_segment_1 = CAN_BT_BS1_3TQ;
+    can1_parameter.time_segment_2 = CAN_BT_BS2_2TQ;
+    can_init(CAN1, &can1_parameter);
+    can1_filter_start_bank(14);
+    nvic_irq_enable(CAN1_TX_IRQn, 6, 0);
+    nvic_irq_enable(CAN1_RX0_IRQn, 6, 0);
+    nvic_irq_enable(CAN1_RX1_IRQn, 6, 0);
+    nvic_irq_enable(CAN1_EWMC_IRQn, 6, 0);
+
+[msd_i2c0_init]
+    rcu_periph_clock_enable(RCU_I2C0);
+    gpio_af_set(MCU_I2C1_SDA_B9_GPIO_PORT, GPIO_AF_4, MCU_I2C1_SDA_B9_PIN);
+    gpio_mode_set(MCU_I2C1_SDA_B9_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_PULLUP, MCU_I2C1_SDA_B9_PIN);
+    gpio_output_options_set(MCU_I2C1_SDA_B9_GPIO_PORT, GPIO_OTYPE_OD, GPIO_OSPEED_50MHZ, MCU_I2C1_SDA_B9_PIN);
+    gpio_af_set(MCU_I2C1_SCL_B8_GPIO_PORT, GPIO_AF_4, MCU_I2C1_SCL_B8_PIN);
+    gpio_mode_set(MCU_I2C1_SCL_B8_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_PULLUP, MCU_I2C1_SCL_B8_PIN);
+    gpio_output_options_set(MCU_I2C1_SCL_B8_GPIO_PORT, GPIO_OTYPE_OD, GPIO_OSPEED_50MHZ, MCU_I2C1_SCL_B8_PIN);
+    i2c_digital_noise_filter_config(I2C0, I2C_DF_DISABLE);
+    i2c_analog_noise_filter_enable(I2C0);
+    i2c_clock_config(I2C0, 100000, I2C_DTCY_2);
+    i2c_smbus_type_config(I2C0, I2C_SMBUS_DEVICE);
+    i2c_pec_config(I2C0, I2C_PEC_DISABLE);
+    i2c_pec_transfer_config(I2C0, I2C_PECTRANS_DISABLE);
+    i2c_stretch_scl_low_config(I2C0, I2C_SCLSTRETCH_ENABLE);
+    i2c_mode_addr_config(I2C0, I2C_I2CMODE_ENABLE, I2C_ADDFORMAT_7BITS, 0x0);
+    i2c_dualaddr_disable(I2C0);
+    i2c_slave_response_to_gcall_config(I2C0, I2C_GCEN_DISABLE);
+    i2c_sam_timeout_disable(I2C0);
+    i2c_enable(I2C0);
+    i2c_ack_config(I2C0, I2C_ACK_DISABLE);
+    nvic_irq_enable(I2C0_EV_IRQn, 7, 0);
+    nvic_irq_enable(I2C0_ER_IRQn, 7, 0);
+
+[msd_i2c1_init]
+    rcu_periph_clock_enable(RCU_I2C1);
+    gpio_af_set(RTC_SCL_F1_GPIO_PORT, GPIO_AF_4, RTC_SCL_F1_PIN);
+    gpio_mode_set(RTC_SCL_F1_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_PULLUP, RTC_SCL_F1_PIN);
+    gpio_output_options_set(RTC_SCL_F1_GPIO_PORT, GPIO_OTYPE_OD, GPIO_OSPEED_50MHZ, RTC_SCL_F1_PIN);
+    gpio_af_set(RTC_SDA_F0_GPIO_PORT, GPIO_AF_4, RTC_SDA_F0_PIN);
+    gpio_mode_set(RTC_SDA_F0_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_PULLUP, RTC_SDA_F0_PIN);
+    gpio_output_options_set(RTC_SDA_F0_GPIO_PORT, GPIO_OTYPE_OD, GPIO_OSPEED_50MHZ, RTC_SDA_F0_PIN);
+    i2c_digital_noise_filter_config(I2C1, I2C_DF_DISABLE);
+    i2c_analog_noise_filter_enable(I2C1);
+    i2c_clock_config(I2C1, 100000, I2C_DTCY_2);
+    i2c_smbus_type_config(I2C1, I2C_SMBUS_DEVICE);
+    i2c_pec_config(I2C1, I2C_PEC_DISABLE);
+    i2c_pec_transfer_config(I2C1, I2C_PECTRANS_DISABLE);
+    i2c_stretch_scl_low_config(I2C1, I2C_SCLSTRETCH_ENABLE);
+    i2c_mode_addr_config(I2C1, I2C_I2CMODE_ENABLE, I2C_ADDFORMAT_7BITS, 0x0);
+    i2c_dualaddr_disable(I2C1);
+    i2c_slave_response_to_gcall_config(I2C1, I2C_GCEN_DISABLE);
+    i2c_sam_timeout_disable(I2C1);
+    i2c_enable(I2C1);
+    i2c_ack_config(I2C1, I2C_ACK_DISABLE);
+    nvic_irq_enable(I2C1_ER_IRQn, 7, 0);
+    nvic_irq_enable(I2C1_EV_IRQn, 7, 0);
+
+[msd_spi0_init]
+    dma_single_data_parameter_struct spi0_rx_dma_single_data_parameter;
+    dma_single_data_parameter_struct spi0_tx_dma_single_data_parameter;
+    spi_parameter_struct spi0_parameter;
+    rcu_periph_clock_enable(RCU_SPI0);
+    gpio_af_set(GPIOB, GPIO_AF_5, GPIO_PIN_3);
+    gpio_mode_set(GPIOB, GPIO_MODE_AF, GPIO_PUPD_NONE, GPIO_PIN_3);
+    gpio_output_options_set(GPIOB, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, GPIO_PIN_3);
+    gpio_af_set(GPIOB, GPIO_AF_5, GPIO_PIN_5);
+    gpio_mode_set(GPIOB, GPIO_MODE_AF, GPIO_PUPD_NONE, GPIO_PIN_5);
+    gpio_output_options_set(GPIOB, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, GPIO_PIN_5);
+    gpio_af_set(GPIOB, GPIO_AF_5, GPIO_PIN_4);
+    gpio_mode_set(GPIOB, GPIO_MODE_AF, GPIO_PUPD_NONE, GPIO_PIN_4);
+    gpio_output_options_set(GPIOB, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, GPIO_PIN_4);
+    spi_struct_para_init(&spi0_parameter);
+    spi0_parameter.device_mode = SPI_MASTER;
+    spi0_parameter.trans_mode = SPI_TRANSMODE_FULLDUPLEX;
+    spi0_parameter.nss = SPI_NSS_SOFT;
+    spi0_parameter.endian = SPI_ENDIAN_MSB;
+    spi0_parameter.clock_polarity_phase = SPI_CK_PL_LOW_PH_1EDGE;
+    spi0_parameter.frame_size = SPI_FRAMESIZE_8BIT;
+    spi0_parameter.prescale = SPI_PSC_2;
+    spi_init(SPI0, &spi0_parameter);
+    spi_nss_internal_low(SPI0);
+    spi_crc_polynomial_set(SPI0, 0x0007);
+    dma_single_data_para_struct_init(&spi0_rx_dma_single_data_parameter);
+    dma_single_data_para_struct_init(&spi0_tx_dma_single_data_parameter);
+    spi0_rx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
+    spi0_rx_dma_single_data_parameter.memory0_addr = 0x00000000;
+    spi0_rx_dma_single_data_parameter.periph_addr = 0x4001300C;
+    spi0_rx_dma_single_data_parameter.memory_inc = DMA_MEMORY_INCREASE_ENABLE;
+    spi0_rx_dma_single_data_parameter.periph_memory_width = DMA_PERIPH_WIDTH_8BIT;
+    spi0_rx_dma_single_data_parameter.direction = DMA_PERIPH_TO_MEMORY;
+    spi0_rx_dma_single_data_parameter.number = 0;
+    spi0_rx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
+    dma_single_data_mode_init(DMA1, DMA_CH0, &spi0_rx_dma_single_data_parameter);
+    dma_circulation_disable(DMA1, DMA_CH0);
+    dma_channel_subperipheral_select(DMA1, DMA_CH0, DMA_SUBPERI3);
+    dma_switch_buffer_mode_enable(DMA1, DMA_CH0, DISABLE);
+    spi0_tx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
+    spi0_tx_dma_single_data_parameter.memory0_addr = 0x00000000;
+    spi0_tx_dma_single_data_parameter.periph_addr = 0x4001300C;
+    spi0_tx_dma_single_data_parameter.memory_inc = DMA_MEMORY_INCREASE_ENABLE;
+    spi0_tx_dma_single_data_parameter.periph_memory_width = DMA_PERIPH_WIDTH_8BIT;
+    spi0_tx_dma_single_data_parameter.direction = DMA_MEMORY_TO_PERIPH;
+    spi0_tx_dma_single_data_parameter.number = 0;
+    spi0_tx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
+    dma_single_data_mode_init(DMA1, DMA_CH3, &spi0_tx_dma_single_data_parameter);
+    dma_circulation_disable(DMA1, DMA_CH3);
+    dma_channel_subperipheral_select(DMA1, DMA_CH3, DMA_SUBPERI3);
+    dma_switch_buffer_mode_enable(DMA1, DMA_CH3, DISABLE);
+    nvic_irq_enable(SPI0_IRQn, 6, 0);
+
+[msd_spi1_init]
+    dma_single_data_parameter_struct spi1_rx_dma_single_data_parameter;
+    dma_single_data_parameter_struct spi1_tx_dma_single_data_parameter;
+    spi_parameter_struct spi1_parameter;
+    rcu_periph_clock_enable(RCU_SPI1);
+    gpio_af_set(MCU_SPI2_MISO_B14_GPIO_PORT, GPIO_AF_5, MCU_SPI2_MISO_B14_PIN);
+    gpio_mode_set(MCU_SPI2_MISO_B14_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_NONE, MCU_SPI2_MISO_B14_PIN);
+    gpio_output_options_set(MCU_SPI2_MISO_B14_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_SPI2_MISO_B14_PIN);
+    gpio_af_set(MCU_SPI2_MOSI_B15_GPIO_PORT, GPIO_AF_5, MCU_SPI2_MOSI_B15_PIN);
+    gpio_mode_set(MCU_SPI2_MOSI_B15_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_NONE, MCU_SPI2_MOSI_B15_PIN);
+    gpio_output_options_set(MCU_SPI2_MOSI_B15_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_SPI2_MOSI_B15_PIN);
+    gpio_af_set(MCU_SPI2_SCLK_B10_GPIO_PORT, GPIO_AF_5, MCU_SPI2_SCLK_B10_PIN);
+    gpio_mode_set(MCU_SPI2_SCLK_B10_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_NONE, MCU_SPI2_SCLK_B10_PIN);
+    gpio_output_options_set(MCU_SPI2_SCLK_B10_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_SPI2_SCLK_B10_PIN);
+    spi_struct_para_init(&spi1_parameter);
+    spi1_parameter.device_mode = SPI_MASTER;
+    spi1_parameter.trans_mode = SPI_TRANSMODE_FULLDUPLEX;
+    spi1_parameter.nss = SPI_NSS_SOFT;
+    spi1_parameter.endian = SPI_ENDIAN_MSB;
+    spi1_parameter.clock_polarity_phase = SPI_CK_PL_LOW_PH_1EDGE;
+    spi1_parameter.frame_size = SPI_FRAMESIZE_8BIT;
+    spi1_parameter.prescale = SPI_PSC_2;
+    spi_init(SPI1, &spi1_parameter);
+    spi_nss_internal_low(SPI1);
+    spi_crc_polynomial_set(SPI1, 0x0007);
+    dma_single_data_para_struct_init(&spi1_rx_dma_single_data_parameter);
+    dma_single_data_para_struct_init(&spi1_tx_dma_single_data_parameter);
+    spi1_rx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
+    spi1_rx_dma_single_data_parameter.memory0_addr = 0x00000000;
+    spi1_rx_dma_single_data_parameter.periph_addr = 0x4000380C;
+    spi1_rx_dma_single_data_parameter.memory_inc = DMA_MEMORY_INCREASE_ENABLE;
+    spi1_rx_dma_single_data_parameter.periph_memory_width = DMA_PERIPH_WIDTH_8BIT;
+    spi1_rx_dma_single_data_parameter.direction = DMA_PERIPH_TO_MEMORY;
+    spi1_rx_dma_single_data_parameter.number = 0;
+    spi1_rx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
+    dma_single_data_mode_init(DMA0, DMA_CH3, &spi1_rx_dma_single_data_parameter);
+    dma_circulation_disable(DMA0, DMA_CH3);
+    dma_channel_subperipheral_select(DMA0, DMA_CH3, DMA_SUBPERI0);
+    dma_switch_buffer_mode_enable(DMA0, DMA_CH3, DISABLE);
+    spi1_tx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
+    spi1_tx_dma_single_data_parameter.memory0_addr = 0x00000000;
+    spi1_tx_dma_single_data_parameter.periph_addr = 0x4000380C;
+    spi1_tx_dma_single_data_parameter.memory_inc = DMA_MEMORY_INCREASE_ENABLE;
+    spi1_tx_dma_single_data_parameter.periph_memory_width = DMA_PERIPH_WIDTH_8BIT;
+    spi1_tx_dma_single_data_parameter.direction = DMA_MEMORY_TO_PERIPH;
+    spi1_tx_dma_single_data_parameter.number = 0;
+    spi1_tx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
+    dma_single_data_mode_init(DMA0, DMA_CH4, &spi1_tx_dma_single_data_parameter);
+    dma_circulation_disable(DMA0, DMA_CH4);
+    dma_channel_subperipheral_select(DMA0, DMA_CH4, DMA_SUBPERI0);
+    dma_switch_buffer_mode_enable(DMA0, DMA_CH4, DISABLE);
+    nvic_irq_enable(SPI1_IRQn, 6, 0);
+
+[msd_spi2_init]
+    dma_single_data_parameter_struct spi2_rx_dma_single_data_parameter;
+    dma_single_data_parameter_struct spi2_tx_dma_single_data_parameter;
+    spi_parameter_struct spi2_parameter;
+    rcu_periph_clock_enable(RCU_SPI2);
+    gpio_af_set(MCU_HV_SPI_MOSI_C12_GPIO_PORT, GPIO_AF_6, MCU_HV_SPI_MOSI_C12_PIN);
+    gpio_mode_set(MCU_HV_SPI_MOSI_C12_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_NONE, MCU_HV_SPI_MOSI_C12_PIN);
+    gpio_output_options_set(MCU_HV_SPI_MOSI_C12_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HV_SPI_MOSI_C12_PIN);
+    gpio_af_set(MCU_HV_SPI_MISO_C11_GPIO_PORT, GPIO_AF_6, MCU_HV_SPI_MISO_C11_PIN);
+    gpio_mode_set(MCU_HV_SPI_MISO_C11_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_NONE, MCU_HV_SPI_MISO_C11_PIN);
+    gpio_output_options_set(MCU_HV_SPI_MISO_C11_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HV_SPI_MISO_C11_PIN);
+    gpio_af_set(MCU_HV_SPI_SCLK_C10_GPIO_PORT, GPIO_AF_6, MCU_HV_SPI_SCLK_C10_PIN);
+    gpio_mode_set(MCU_HV_SPI_SCLK_C10_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_NONE, MCU_HV_SPI_SCLK_C10_PIN);
+    gpio_output_options_set(MCU_HV_SPI_SCLK_C10_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HV_SPI_SCLK_C10_PIN);
+    spi_struct_para_init(&spi2_parameter);
+    spi2_parameter.device_mode = SPI_MASTER;
+    spi2_parameter.trans_mode = SPI_TRANSMODE_FULLDUPLEX;
+    spi2_parameter.nss = SPI_NSS_SOFT;
+    spi2_parameter.endian = SPI_ENDIAN_MSB;
+    spi2_parameter.clock_polarity_phase = SPI_CK_PL_LOW_PH_1EDGE;
+    spi2_parameter.frame_size = SPI_FRAMESIZE_8BIT;
+    spi2_parameter.prescale = SPI_PSC_2;
+    spi_init(SPI2, &spi2_parameter);
+    spi_nss_internal_low(SPI2);
+    spi_crc_polynomial_set(SPI2, 0x0007);
+    dma_single_data_para_struct_init(&spi2_rx_dma_single_data_parameter);
+    dma_single_data_para_struct_init(&spi2_tx_dma_single_data_parameter);
+    spi2_rx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
+    spi2_rx_dma_single_data_parameter.memory0_addr = 0x00000000;
+    spi2_rx_dma_single_data_parameter.periph_addr = 0x40003C0C;
+    spi2_rx_dma_single_data_parameter.memory_inc = DMA_MEMORY_INCREASE_ENABLE;
+    spi2_rx_dma_single_data_parameter.periph_memory_width = DMA_PERIPH_WIDTH_8BIT;
+    spi2_rx_dma_single_data_parameter.direction = DMA_PERIPH_TO_MEMORY;
+    spi2_rx_dma_single_data_parameter.number = 0;
+    spi2_rx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
+    dma_single_data_mode_init(DMA0, DMA_CH0, &spi2_rx_dma_single_data_parameter);
+    dma_circulation_disable(DMA0, DMA_CH0);
+    dma_channel_subperipheral_select(DMA0, DMA_CH0, DMA_SUBPERI0);
+    dma_switch_buffer_mode_enable(DMA0, DMA_CH0, DISABLE);
+    spi2_tx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
+    spi2_tx_dma_single_data_parameter.memory0_addr = 0x00000000;
+    spi2_tx_dma_single_data_parameter.periph_addr = 0x40003C0C;
+    spi2_tx_dma_single_data_parameter.memory_inc = DMA_MEMORY_INCREASE_ENABLE;
+    spi2_tx_dma_single_data_parameter.periph_memory_width = DMA_PERIPH_WIDTH_8BIT;
+    spi2_tx_dma_single_data_parameter.direction = DMA_MEMORY_TO_PERIPH;
+    spi2_tx_dma_single_data_parameter.number = 0;
+    spi2_tx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
+    dma_single_data_mode_init(DMA0, DMA_CH7, &spi2_tx_dma_single_data_parameter);
+    dma_circulation_disable(DMA0, DMA_CH7);
+    dma_channel_subperipheral_select(DMA0, DMA_CH7, DMA_SUBPERI0);
+    dma_switch_buffer_mode_enable(DMA0, DMA_CH7, DISABLE);
+    nvic_irq_enable(SPI2_IRQn, 6, 0);
+
+[msd_usart0_init]
+    dma_single_data_parameter_struct usart0_rx_dma_single_data_parameter;
+    dma_single_data_parameter_struct usart0_tx_dma_single_data_parameter;
+    rcu_periph_clock_enable(RCU_USART0);
+    gpio_af_set(MCU_AFE_RX_B7_GPIO_PORT, GPIO_AF_7, MCU_AFE_RX_B7_PIN);
+    gpio_mode_set(MCU_AFE_RX_B7_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_NONE, MCU_AFE_RX_B7_PIN);
+    gpio_output_options_set(MCU_AFE_RX_B7_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_AFE_RX_B7_PIN);
+    gpio_af_set(MCU_AFE_TX_B6_GPIO_PORT, GPIO_AF_7, MCU_AFE_TX_B6_PIN);
+    gpio_mode_set(MCU_AFE_TX_B6_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_NONE, MCU_AFE_TX_B6_PIN);
+    gpio_output_options_set(MCU_AFE_TX_B6_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_AFE_TX_B6_PIN);
+    usart_baudrate_set(USART0, 115200);
+    usart_word_length_set(USART0, USART_WL_8BIT);
+    usart_parity_config(USART0, USART_PM_NONE);
+    usart_stop_bit_set(USART0, USART_STB_1BIT);
+    usart_receive_config(USART0, USART_RECEIVE_ENABLE);
+    usart_transmit_config(USART0, USART_TRANSMIT_ENABLE);
+    usart_irda_lowpower_config(USART0, USART_IRLP_NORMAL);
+    usart_guard_time_config(USART0, 0);
+    usart_receiver_timeout_threshold_config(USART0, 0);
+    usart_block_length_config(USART0, 0);
+    usart_smartcard_autoretry_config(USART0, 0);
+    usart_oversample_config(USART0, USART_OVSMOD_16);
+    usart_sample_bit_config(USART0, USART_OSB_3BIT);
+    usart_mute_mode_wakeup_config(USART0, USART_WM_IDLE);
+    usart_address_config(USART0, 0);
+    usart_lin_break_detection_length_config(USART0, USART_LBLEN_10B);
+    usart_prescaler_config(USART0, 1);
+    usart_prescaler_config(USART0, 1);
+    usart_synchronous_clock_config(USART0, USART_CLEN_NONE, USART_CPH_1CK, USART_CPL_LOW);
+    usart_data_first_config(USART0, USART_MSBF_LSB);
+    usart_invert_config(USART0, USART_TXPIN_DISABLE);
+    usart_invert_config(USART0, USART_RXPIN_DISABLE);
+    usart_invert_config(USART0, USART_DINV_DISABLE);
+    usart_enable(USART0);
+    dma_single_data_para_struct_init(&usart0_rx_dma_single_data_parameter);
+    dma_single_data_para_struct_init(&usart0_tx_dma_single_data_parameter);
+    usart0_rx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
+    usart0_rx_dma_single_data_parameter.memory0_addr = 0x00000000;
+    usart0_rx_dma_single_data_parameter.periph_addr = 0x40011004;
+    usart0_rx_dma_single_data_parameter.memory_inc = DMA_MEMORY_INCREASE_ENABLE;
+    usart0_rx_dma_single_data_parameter.periph_memory_width = DMA_PERIPH_WIDTH_8BIT;
+    usart0_rx_dma_single_data_parameter.direction = DMA_PERIPH_TO_MEMORY;
+    usart0_rx_dma_single_data_parameter.number = 0;
+    usart0_rx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
+    dma_single_data_mode_init(DMA1, DMA_CH2, &usart0_rx_dma_single_data_parameter);
+    dma_circulation_disable(DMA1, DMA_CH2);
+    dma_channel_subperipheral_select(DMA1, DMA_CH2, DMA_SUBPERI4);
+    dma_switch_buffer_mode_enable(DMA1, DMA_CH2, DISABLE);
+    usart0_tx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
+    usart0_tx_dma_single_data_parameter.memory0_addr = 0x00000000;
+    usart0_tx_dma_single_data_parameter.periph_addr = 0x40011004;
+    usart0_tx_dma_single_data_parameter.memory_inc = DMA_MEMORY_INCREASE_ENABLE;
+    usart0_tx_dma_single_data_parameter.periph_memory_width = DMA_PERIPH_WIDTH_8BIT;
+    usart0_tx_dma_single_data_parameter.direction = DMA_MEMORY_TO_PERIPH;
+    usart0_tx_dma_single_data_parameter.number = 0;
+    usart0_tx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
+    dma_single_data_mode_init(DMA1, DMA_CH7, &usart0_tx_dma_single_data_parameter);
+    dma_circulation_disable(DMA1, DMA_CH7);
+    dma_channel_subperipheral_select(DMA1, DMA_CH7, DMA_SUBPERI4);
+    dma_switch_buffer_mode_enable(DMA1, DMA_CH7, DISABLE);
+    nvic_irq_enable(USART0_IRQn, 6, 0);
+
+[msd_usart1_init]
+    dma_single_data_parameter_struct usart1_rx_dma_single_data_parameter;
+    dma_single_data_parameter_struct usart1_tx_dma_single_data_parameter;
+    rcu_periph_clock_enable(RCU_USART1);
+    gpio_af_set(INTRS485_TX_D5_GPIO_PORT, GPIO_AF_7, INTRS485_TX_D5_PIN);
+    gpio_mode_set(INTRS485_TX_D5_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_NONE, INTRS485_TX_D5_PIN);
+    gpio_output_options_set(INTRS485_TX_D5_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, INTRS485_TX_D5_PIN);
+    gpio_af_set(INTRS485_RX_D6_GPIO_PORT, GPIO_AF_7, INTRS485_RX_D6_PIN);
+    gpio_mode_set(INTRS485_RX_D6_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_NONE, INTRS485_RX_D6_PIN);
+    gpio_output_options_set(INTRS485_RX_D6_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, INTRS485_RX_D6_PIN);
+    usart_baudrate_set(USART1, 115200);
+    usart_word_length_set(USART1, USART_WL_8BIT);
+    usart_parity_config(USART1, USART_PM_NONE);
+    usart_stop_bit_set(USART1, USART_STB_1BIT);
+    usart_receive_config(USART1, USART_RECEIVE_ENABLE);
+    usart_transmit_config(USART1, USART_TRANSMIT_ENABLE);
+    usart_irda_lowpower_config(USART1, USART_IRLP_NORMAL);
+    usart_guard_time_config(USART1, 0);
+    usart_receiver_timeout_threshold_config(USART1, 0);
+    usart_block_length_config(USART1, 0);
+    usart_smartcard_autoretry_config(USART1, 0);
+    usart_oversample_config(USART1, USART_OVSMOD_16);
+    usart_sample_bit_config(USART1, USART_OSB_3BIT);
+    usart_mute_mode_wakeup_config(USART1, USART_WM_IDLE);
+    usart_address_config(USART1, 0);
+    usart_lin_break_detection_length_config(USART1, USART_LBLEN_10B);
+    usart_prescaler_config(USART1, 1);
+    usart_prescaler_config(USART1, 1);
+    usart_synchronous_clock_config(USART1, USART_CLEN_NONE, USART_CPH_1CK, USART_CPL_LOW);
+    usart_data_first_config(USART1, USART_MSBF_LSB);
+    usart_invert_config(USART1, USART_TXPIN_DISABLE);
+    usart_invert_config(USART1, USART_RXPIN_DISABLE);
+    usart_invert_config(USART1, USART_DINV_DISABLE);
+    usart_enable(USART1);
+    dma_single_data_para_struct_init(&usart1_rx_dma_single_data_parameter);
+    dma_single_data_para_struct_init(&usart1_tx_dma_single_data_parameter);
+    usart1_rx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
+    usart1_rx_dma_single_data_parameter.memory0_addr = 0x00000000;
+    usart1_rx_dma_single_data_parameter.periph_addr = 0x40004404;
+    usart1_rx_dma_single_data_parameter.memory_inc = DMA_MEMORY_INCREASE_ENABLE;
+    usart1_rx_dma_single_data_parameter.periph_memory_width = DMA_PERIPH_WIDTH_8BIT;
+    usart1_rx_dma_single_data_parameter.direction = DMA_PERIPH_TO_MEMORY;
+    usart1_rx_dma_single_data_parameter.number = 0;
+    usart1_rx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
+    dma_single_data_mode_init(DMA0, DMA_CH5, &usart1_rx_dma_single_data_parameter);
+    dma_circulation_disable(DMA0, DMA_CH5);
+    dma_channel_subperipheral_select(DMA0, DMA_CH5, DMA_SUBPERI4);
+    dma_switch_buffer_mode_enable(DMA0, DMA_CH5, DISABLE);
+    usart1_tx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
+    usart1_tx_dma_single_data_parameter.memory0_addr = 0x00000000;
+    usart1_tx_dma_single_data_parameter.periph_addr = 0x40004404;
+    usart1_tx_dma_single_data_parameter.memory_inc = DMA_MEMORY_INCREASE_ENABLE;
+    usart1_tx_dma_single_data_parameter.periph_memory_width = DMA_PERIPH_WIDTH_8BIT;
+    usart1_tx_dma_single_data_parameter.direction = DMA_MEMORY_TO_PERIPH;
+    usart1_tx_dma_single_data_parameter.number = 0;
+    usart1_tx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
+    dma_single_data_mode_init(DMA0, DMA_CH6, &usart1_tx_dma_single_data_parameter);
+    dma_circulation_disable(DMA0, DMA_CH6);
+    dma_channel_subperipheral_select(DMA0, DMA_CH6, DMA_SUBPERI4);
+    dma_switch_buffer_mode_enable(DMA0, DMA_CH6, DISABLE);
+    nvic_irq_enable(USART1_IRQn, 6, 0);
+
+附录B：实际 BSP ENET 配置和网络/RTOS覆盖参数
+[bsp_enet_mac_config]
+    uint32_t reg_value = 0U;
+    reg_value = ENET_MAC_CFG;
+    reg_value &= MAC_CFG_MASK;
+    reg_value |= ENET_WATCHDOG_ENABLE | ENET_JABBER_ENABLE | ENET_INTERFRAMEGAP_96BIT \
+                 | ENET_SPEEDMODE_10M | ENET_MODE_HALFDUPLEX | ENET_LOOPBACKMODE_DISABLE \
+                 | ENET_CARRIERSENSE_DISABLE | ENET_RECEIVEOWN_ENABLE \
+                 | ENET_RETRYTRANSMISSION_ENABLE | ENET_BACKOFFLIMIT_10 \
+                 | ENET_DEFERRALCHECK_DISABLE \
+                 | ENET_TYPEFRAME_CRC_DROP_DISABLE \
+                 | ENET_AUTO_PADCRC_DROP_DISABLE \
+                 | ENET_CHECKSUMOFFLOAD_DISABLE;
+    ENET_MAC_CFG = reg_value & ~(ENET_MAC_CFG_SPD | ENET_MAC_CFG_DPM | ENET_MAC_CFG_LBM);
+    ENET_MAC_FRMF = ENET_SRC_FILTER_DISABLE | ENET_DEST_FILTER_INVERSE_DISABLE \
+                    | ENET_MULTICAST_FILTER_PERFECT | ENET_UNICAST_FILTER_PERFECT \
+                    | ENET_PCFRM_PREVENT_ALL | ENET_BROADCASTFRAMES_ENABLE \
+                    | ENET_PROMISCUOUS_DISABLE | ENET_RX_FILTER_ENABLE;
+    ENET_MAC_HLH = 0x0U;
+    ENET_MAC_HLL = 0x0U;
+    reg_value = ENET_MAC_FCTL;
+    reg_value &= MAC_FCTL_MASK;
+    reg_value |= MAC_FCTL_PTM(0) | ENET_ZERO_QUANTA_PAUSE_DISABLE \
+                 | ENET_PAUSETIME_MINUS4 | ENET_UNIQUE_PAUSEDETECT \
+                 | ENET_RX_FLOWCONTROL_DISABLE | ENET_TX_FLOWCONTROL_DISABLE;
+    ENET_MAC_FCTL = reg_value;
+    ENET_MAC_VLT = ENET_VLANTAGCOMPARISON_16BIT | MAC_VLT_VLTI(0);
+    ENET_MAC_INTMSK |= ENET_MAC_INTMSK_TMSTIM | ENET_MAC_INTMSK_WUMIM;
+    ENET_MSC_RINTMSK |= ENET_MSC_RINTMSK_RFAEIM | ENET_MSC_RINTMSK_RFCEIM \
+                        | ENET_MSC_RINTMSK_RGUFIM;
+    ENET_MSC_TINTMSK |= ENET_MSC_TINTMSK_TGFIM | ENET_MSC_TINTMSK_TGFMSCIM \
+                        | ENET_MSC_TINTMSK_TGFSCIM;
+    reg_value = ENET_DMA_CTL;
+    reg_value &= DMA_CTL_MASK;
+    reg_value |= ENET_TCPIP_CKSUMERROR_DROP | ENET_RX_MODE_STOREFORWARD \
+                 | ENET_FLUSH_RXFRAME_ENABLE | ENET_TX_MODE_STOREFORWARD \
+                 | ENET_TX_THRESHOLD_64BYTES | ENET_RX_THRESHOLD_64BYTES \
+                 | ENET_SECONDFRAME_OPT_DISABLE;
+    ENET_DMA_CTL = reg_value;
+    reg_value = ENET_ADDRESS_ALIGN_ENABLE | ENET_ARBITRATION_RXTX_2_1 \
+                | ENET_RXDP_32BEAT | ENET_PGBL_32BEAT | ENET_RXTX_DIFFERENT_PGBL \
+                | ENET_FIXED_BURST_ENABLE | ENET_MIXED_BURST_DISABLE \
+                | ENET_NORMAL_DESCRIPTOR;
+    ENET_DMA_BCTL = reg_value;
+
+[src/app/app_net_config.h]
+#ifndef APP_NET_CONFIG_H
+#define APP_NET_CONFIG_H
+#define BOARD_MAC_ADDR0   0x0
+#define BOARD_MAC_ADDR1   0x0
+#define BOARD_MAC_ADDR2   0x0
+#define BOARD_MAC_ADDR3   0x0
+#define BOARD_MAC_ADDR4   0x0
+#define BOARD_MAC_ADDR5   0x0
+#define BOARD_IP_ADDR0   172
+#define BOARD_IP_ADDR1   30
+#define BOARD_IP_ADDR2   1
+#define BOARD_IP_ADDR3   154
+#define BOARD_NETMASK_ADDR0   255
+#define BOARD_NETMASK_ADDR1   255
+#define BOARD_NETMASK_ADDR2   0
+#define BOARD_NETMASK_ADDR3   0
+#define BOARD_GW_ADDR0   10
+#define BOARD_GW_ADDR1   50
+#define BOARD_GW_ADDR2   3
+#define BOARD_GW_ADDR3   1
+#endif
+
+[src/app/app_freertos_config.h]
+#ifndef APP_FREERTOS_CONFIG_H
+#define APP_FREERTOS_CONFIG_H
+#undef configTOTAL_HEAP_SIZE
+#define configTOTAL_HEAP_SIZE ((size_t)(12U * 1024U))
+#endif
+
+[src/app/app_lwip_options.h]
+#ifndef APP_LWIP_OPTIONS_H
+#define APP_LWIP_OPTIONS_H
+#undef SYS_LIGHTWEIGHT_PROT
+#define SYS_LIGHTWEIGHT_PROT 1
+#undef TCPIP_THREAD_STACKSIZE
+#define TCPIP_THREAD_STACKSIZE 2048
+#undef CHECKSUM_BY_HARDWARE
+#undef CHECKSUM_GEN_IP
+#undef CHECKSUM_GEN_UDP
+#undef CHECKSUM_GEN_TCP
+#undef CHECKSUM_GEN_ICMP
+#undef CHECKSUM_CHECK_IP
+#undef CHECKSUM_CHECK_UDP
+#undef CHECKSUM_CHECK_TCP
+#endif
+
+[FREERTOS/Inc/FreeRTOSConfig.h]
+#ifndef FREERTOS_CONFIG_H
+#define FREERTOS_CONFIG_H
+#if  defined(__ICCARM__) || defined(__CC_ARM) || defined(__TASKING__) || defined(__GNUC__)
+#include <stdint.h>
+extern uint32_t SystemCoreClock;
+#endif
+#define configENABLE_MPU                              (0U)
+#define configENABLE_FPU                              (1U)
+#define configENABLE_TRUSTZONE                        (0U)
+#define configUSE_PREEMPTION                          (1U)
+#define configSUPPORT_STATIC_ALLOCATION               (0U)
+#define configSUPPORT_DYNAMIC_ALLOCATION              (1U)
+#define configCPU_CLOCK_HZ                            ((unsigned long)SystemCoreClock)
+#define configTICK_RATE_HZ                            ((TickType_t)1000)
+#define configTOTAL_HEAP_SIZE                         ((size_t)4096)
+#define configMAX_PRIORITIES                          (8U)
+#define configMAX_TASK_NAME_LEN                       (16U)
+#define configMINIMAL_STACK_SIZE                      ((uint16_t)130)
+#define configIDLE_SHOULD_YIELD                       (1U)
+#define configQUEUE_REGISTRY_SIZE                     (8U)
+#define configUSE_16_BIT_TICKS                        (0U)
+#define configUSE_MUTEXES                             (1U)
+#define configUSE_RECURSIVE_MUTEXES                   (1U)
+#define configUSE_COUNTING_SEMAPHORES                 (1U)
+#define configUSE_PORT_OPTIMISED_TASK_SELECTION       (0U)
+#define configUSE_APPLICATION_TASK_TAG                (0U)
+#define configUSE_PORT_OPTIMISED_TASK_SELECTION       (0U)
+#define configUSE_TICKLESS_IDLE                       (0U)
+#define configENABLE_BACKWARD_COMPATIBILITY           (1U)
+#define configUSE_MINI_LIST_ITEM                      (1U)
+#define configMESSAGE_BUFFER_LENGTH_TYPE              size_t
+#define configUSE_CO_ROUTINES                         (0U)
+#define configMAX_CO_ROUTINE_PRIORITIES               (2U)
+#define configUSE_TIMERS                              (1U)
+ #define configTIMER_TASK_PRIORITY                    (2U)
+ #define configTIMER_TASK_STACK_DEPTH                 (128U)
+ #define configTIMER_QUEUE_LENGTH                     (10U)
+#define configUSE_IDLE_HOOK                           (0U)
+#define configUSE_TICK_HOOK                           (0U)
+#define configUSE_MALLOC_FAILED_HOOK                  (0U)
+#define configUSE_DAEMON_TASK_STARTUP_HOOK            (0U)
+#define configCHECK_FOR_STACK_OVERFLOW                (0U)
+#define configGENERATE_RUN_TIME_STATS                 (0U)
+#define configUSE_STATS_FORMATTING_FUNCTIONS          (0U)
+#define configUSE_TRACE_FACILITY                      (1U)
+#define INCLUDE_vTaskPrioritySet                      (1U)
+#define INCLUDE_uxTaskPriorityGet                     (1U)
+#define INCLUDE_vTaskDelete                           (1U)
+#define INCLUDE_vTaskSuspend                          (1U)
+#define INCLUDE_xResumeFromISR                        (1U)
+#define INCLUDE_vTaskDelayUntil                       (1U)
+#define INCLUDE_vTaskDelay                            (1U)
+#define INCLUDE_xTaskGetSchedulerState                (1U)
+#define INCLUDE_xTaskGetCurrentTaskHandle             (1U)
+#define INCLUDE_uxTaskGetStackHighWaterMark           (0U)
+#define INCLUDE_xTaskGetIdleTaskHandle                (0U)
+#define INCLUDE_eTaskGetState                         (0U)
+#define INCLUDE_xEventGroupSetBitFromISR              (1U)
+#define INCLUDE_xTimerPendFunctionCall                (0U)
+#define INCLUDE_xQueueGetMutexHolder                  (1U)
+#define INCLUDE_xTaskAbortDelay                       (0U)
+#define INCLUDE_xTaskGetHandle                        (0U)
+#define INCLUDE_xTaskResumeFromISR                    (1U)
+#ifdef __NVIC_PRIO_BITS
+    #define configPRIO_BITS                           __NVIC_PRIO_BITS
+#else
+    #define configPRIO_BITS                           (4U)
+#endif
+#define configLIBRARY_LOWEST_INTERRUPT_PRIORITY       (15U)
+#define configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY  (5U)
+#define configKERNEL_INTERRUPT_PRIORITY 		      (configLIBRARY_LOWEST_INTERRUPT_PRIORITY << (8 - configPRIO_BITS))
+#define configMAX_SYSCALL_INTERRUPT_PRIORITY 	      (configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY << (8 - configPRIO_BITS))
+#define configASSERT( x )                             if ((x) == 0) {taskDISABLE_INTERRUPTS(); for( ;; );}
+#define vPortSVCHandler                               SVC_Handler
+#define xPortPendSVHandler                            PendSV_Handler
+#include "../../src/app/app_freertos_config.h"
+#endif
+
+[LWIP/Inc/lwipopts.h]
+#ifndef LWIPOPTS_H
+#define LWIPOPTS_H
+#include "FreeRTOSConfig.h"
+#define NO_SYS                            0
+#define SYS_LIGHTWEIGHT_PROT              0
+#define MEM_ALIGNMENT                     4
+#define MEM_SIZE                          15360
+#define MEMP_NUM_PBUF                     10
+#define MEMP_NUM_NETBUF                   8
+#define MEMP_NUM_SYS_TIMEOUT              10
+#define MEMP_NUM_UDP_PCB                  6
+#define MEMP_NUM_TCP_PCB                  10
+#define MEMP_NUM_TCP_SEG                  12
+#define MEMP_NUM_TCP_PCB_LISTEN           6
+#define PBUF_POOL_SIZE                    10
+#define PBUF_POOL_BUFSIZE                 1500
+#define LWIP_DHCP                         1
+#define LWIP_ICMP                         1
+#define LWIP_TCP                          1
+#define LWIP_UDP                          1
+#define LWIP_DNS                          0
+#define LWIP_ACD                          0
+#define LWIP_DHCP_DOES_ACD_CHECK          0
+#define TCP_TTL                           255
+#define TCP_QUEUE_OOSEQ                   0
+#define TCP_MSS                           1460
+#define TCP_SND_BUF                       2920
+#define TCP_WND                           2920
+#define TCP_SND_QUEUELEN                  12
+#define LWIP_NETIF_STATUS_CALLBACK        1
+#define UDP_TTL                           255
+#define LWIP_STATS                        0
+#define LWIP_DEBUG                        1
+#define LWIP_NETCONN                      0
+#define LWIP_TCPIP_CORE_LOCKING           0
+#define LWIP_SOCKET                       0
+#define LWIP_SO_RCVTIMEO                  1
+#define CHECKSUM_BY_HARDWARE
+#define CHECKSUM_GEN_IP                   0
+#define CHECKSUM_GEN_UDP                  0
+#define CHECKSUM_GEN_TCP                  0
+#define CHECKSUM_CHECK_IP                 0
+#define CHECKSUM_CHECK_UDP                0
+#define CHECKSUM_CHECK_TCP                0
+#define CHECKSUM_GEN_ICMP                 0
+#define TCPIP_THREAD_NAME                 "TCP/IP"
+#define TCPIP_THREAD_STACKSIZE            1000
+#define TCPIP_MBOX_SIZE                   5
+#define DEFAULT_THREAD_STACKSIZE          500
+#define TCPIP_THREAD_PRIO                 6
+#define LWIP_COMPAT_MUTEX                 0
+#define DEFAULT_TCP_RECVMBOX_SIZE         8
+#define DEFAULT_UDP_RECVMBOX_SIZE         8
+#define DEFAULT_ACCEPTMBOX_SIZE           8
+#define LWIP_FREERTOS_CHECK_CORE_LOCKING  1
+#include "../../src/app/app_lwip_options.h"
+#endif
+
+附录C：配置依据
+1. 当前工程 .gdc、生成的 init/it/main 与 src/app、src/bsp。
+2. 本机 EB 的 GD32F527 DMAConfig.xml、NVICConfig.xml 和代码模板。
+3. 官方 GD32F527 手册下载页：https://www.gd32mcu.com/en/download?kw=f527

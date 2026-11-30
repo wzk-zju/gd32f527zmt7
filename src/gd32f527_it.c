@@ -264,6 +264,431 @@ void HardFault_Handler(void)
 
 
 /*!
+    \brief      DMA0 Channel0 Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void DMA0_Channel0_IRQHandler(void)
+{
+    /* user code [DMA0_Channel0_IRQn local 0] begin */
+
+    /* user code [DMA0_Channel0_IRQn local 0] end */
+
+    /* user code [DMA0_Channel0_IRQn local 1] begin */
+
+    /* user code [DMA0_Channel0_IRQn local 1] end */
+}
+
+/*!
+    \brief      DMA0 Channel3 Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void DMA0_Channel3_IRQHandler(void)
+{
+    /* user code [DMA0_Channel3_IRQn local 0] begin */
+
+    /* user code [DMA0_Channel3_IRQn local 0] end */
+
+    /* user code [DMA0_Channel3_IRQn local 1] begin */
+
+    /* user code [DMA0_Channel3_IRQn local 1] end */
+}
+
+/*!
+    \brief      DMA0 Channel4 Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void DMA0_Channel4_IRQHandler(void)
+{
+    /* user code [DMA0_Channel4_IRQn local 0] begin */
+
+    /* user code [DMA0_Channel4_IRQn local 0] end */
+
+    /* user code [DMA0_Channel4_IRQn local 1] begin */
+
+    /* user code [DMA0_Channel4_IRQn local 1] end */
+}
+
+/*!
+    \brief      DMA0 Channel5 Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void DMA0_Channel5_IRQHandler(void)
+{
+    /* user code [DMA0_Channel5_IRQn local 0] begin */
+
+    /* user code [DMA0_Channel5_IRQn local 0] end */
+
+    /* user code [DMA0_Channel5_IRQn local 1] begin */
+
+    /* user code [DMA0_Channel5_IRQn local 1] end */
+}
+
+/*!
+    \brief      DMA0 Channel6 Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void DMA0_Channel6_IRQHandler(void)
+{
+    /* user code [DMA0_Channel6_IRQn local 0] begin */
+
+    /* user code [DMA0_Channel6_IRQn local 0] end */
+
+    /* user code [DMA0_Channel6_IRQn local 1] begin */
+
+    /* user code [DMA0_Channel6_IRQn local 1] end */
+}
+
+/*!
+    \brief      ADC Global Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void ADC_IRQHandler(void)
+{
+    /* user code [ADC_IRQn local 0] begin */
+
+    /* user code [ADC_IRQn local 0] end */
+
+    /* user code [ADC_IRQn local 1] begin */
+
+    /* user code [ADC_IRQn local 1] end */
+}
+
+/*!
+    \brief      CAN0 TX Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void CAN0_TX_IRQHandler (void)
+{
+    /* user code [CAN0_TX_IRQn local 0] begin */
+
+    /* user code [CAN0_TX_IRQn local 0] end */
+
+    /* user code [CAN0_TX_IRQn local 1] begin */
+
+    /* user code [CAN0_TX_IRQn local 1] end */
+}
+
+/*!
+    \brief      CAN0 RX0 Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void CAN0_RX0_IRQHandler (void)
+{
+    /* user code [CAN0_RX0_IRQn local 0] begin */
+
+    /* user code [CAN0_RX0_IRQn local 0] end */
+
+    /* user code [CAN0_RX0_IRQn local 1] begin */
+
+    /* user code [CAN0_RX0_IRQn local 1] end */
+}
+
+/*!
+    \brief      CAN0 RX1 Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void CAN0_RX1_IRQHandler (void)
+{
+    /* user code [CAN0_RX1_IRQn local 0] begin */
+
+    /* user code [CAN0_RX1_IRQn local 0] end */
+
+    /* user code [CAN0_RX1_IRQn local 1] begin */
+
+    /* user code [CAN0_RX1_IRQn local 1] end */
+}
+
+/*!
+    \brief      CAN0 EWMC Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void CAN0_EWMC_IRQHandler (void)
+{
+    /* user code [CAN0_EWMC_IRQn local 0] begin */
+
+    /* user code [CAN0_EWMC_IRQn local 0] end */
+
+    /* user code [CAN0_EWMC_IRQn local 1] begin */
+
+    /* user code [CAN0_EWMC_IRQn local 1] end */
+}
+
+/*!
+    \brief      I2C0 Event From EXTI Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void I2C0_EV_IRQHandler(void)
+{
+    /* user code [I2C0_EV_IRQn local 0] begin */
+
+    /* user code [I2C0_EV_IRQn local 0] end */
+
+    /* user code [I2C0_EV_IRQn local 1] begin */
+
+    /* user code [I2C0_EV_IRQn local 1] end */
+}
+
+/*!
+    \brief      I2C0 Error Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void I2C0_ER_IRQHandler(void)
+{
+    /* user code [I2C0_ER_IRQn local 0] begin */
+
+    /* user code [I2C0_ER_IRQn local 0] end */
+
+    /* user code [I2C0_ER_IRQn local 1] begin */
+
+    /* user code [I2C0_ER_IRQn local 1] end */
+}
+
+/*!
+    \brief      I2C1 Event From EXTI Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void I2C1_EV_IRQHandler(void)
+{
+    /* user code [I2C1_EV_IRQn local 0] begin */
+
+    /* user code [I2C1_EV_IRQn local 0] end */
+
+    /* user code [I2C1_EV_IRQn local 1] begin */
+
+    /* user code [I2C1_EV_IRQn local 1] end */
+}
+
+/*!
+    \brief      I2C1 Error Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void I2C1_ER_IRQHandler(void)
+{
+    /* user code [I2C1_ER_IRQn local 0] begin */
+
+    /* user code [I2C1_ER_IRQn local 0] end */
+
+    /* user code [I2C1_ER_IRQn local 1] begin */
+
+    /* user code [I2C1_ER_IRQn local 1] end */
+}
+
+/*!
+    \brief      SPI0 Global Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void SPI0_IRQHandler(void)
+{
+    /* user code [SPI0_IRQn local 0] begin */
+
+    /* user code [SPI0_IRQn local 0] end */
+
+    /* user code [SPI0_IRQn local 1] begin */
+
+    /* user code [SPI0_IRQn local 1] end */
+}
+
+/*!
+    \brief      SPI1 Global Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void SPI1_IRQHandler(void)
+{
+    /* user code [SPI1_IRQn local 0] begin */
+
+    /* user code [SPI1_IRQn local 0] end */
+
+    /* user code [SPI1_IRQn local 1] begin */
+
+    /* user code [SPI1_IRQn local 1] end */
+}
+
+/*!
+    \brief      USART0 Global Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void USART0_IRQHandler(void)
+{
+    /* user code [USART0_IRQn local 0] begin */
+
+    /* user code [USART0_IRQn local 0] end */
+
+    /* user code [USART0_IRQn local 1] begin */
+
+    /* user code [USART0_IRQn local 1] end */
+}
+
+/*!
+    \brief      USART1 Global Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void USART1_IRQHandler(void)
+{
+    /* user code [USART1_IRQn local 0] begin */
+
+    /* user code [USART1_IRQn local 0] end */
+
+    /* user code [USART1_IRQn local 1] begin */
+
+    /* user code [USART1_IRQn local 1] end */
+}
+
+/*!
+    \brief      DMA0 Channel7 Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void DMA0_Channel7_IRQHandler(void)
+{
+    /* user code [DMA0_Channel7_IRQn local 0] begin */
+
+    /* user code [DMA0_Channel7_IRQn local 0] end */
+
+    /* user code [DMA0_Channel7_IRQn local 1] begin */
+
+    /* user code [DMA0_Channel7_IRQn local 1] end */
+}
+
+/*!
+    \brief      SPI2 Global Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void SPI2_IRQHandler(void)
+{
+    /* user code [SPI2_IRQn local 0] begin */
+
+    /* user code [SPI2_IRQn local 0] end */
+
+    /* user code [SPI2_IRQn local 1] begin */
+
+    /* user code [SPI2_IRQn local 1] end */
+}
+
+/*!
+    \brief      DMA1 Channel0 Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void DMA1_Channel0_IRQHandler(void)
+{
+    /* user code [DMA1_Channel0_IRQn local 0] begin */
+
+    /* user code [DMA1_Channel0_IRQn local 0] end */
+
+    /* user code [DMA1_Channel0_IRQn local 1] begin */
+
+    /* user code [DMA1_Channel0_IRQn local 1] end */
+}
+
+/*!
+    \brief      DMA1 Channel1 Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void DMA1_Channel1_IRQHandler(void)
+{
+    /* user code [DMA1_Channel1_IRQn local 0] begin */
+
+    /* user code [DMA1_Channel1_IRQn local 0] end */
+
+    /* user code [DMA1_Channel1_IRQn local 1] begin */
+
+    /* user code [DMA1_Channel1_IRQn local 1] end */
+}
+
+/*!
+    \brief      DMA1 Channel2 Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void DMA1_Channel2_IRQHandler(void)
+{
+    /* user code [DMA1_Channel2_IRQn local 0] begin */
+
+    /* user code [DMA1_Channel2_IRQn local 0] end */
+
+    /* user code [DMA1_Channel2_IRQn local 1] begin */
+
+    /* user code [DMA1_Channel2_IRQn local 1] end */
+}
+
+/*!
+    \brief      DMA1 Channel3 Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void DMA1_Channel3_IRQHandler(void)
+{
+    /* user code [DMA1_Channel3_IRQn local 0] begin */
+
+    /* user code [DMA1_Channel3_IRQn local 0] end */
+
+    /* user code [DMA1_Channel3_IRQn local 1] begin */
+
+    /* user code [DMA1_Channel3_IRQn local 1] end */
+}
+
+/*!
+    \brief      DMA1 Channel4 Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void DMA1_Channel4_IRQHandler(void)
+{
+    /* user code [DMA1_Channel4_IRQn local 0] begin */
+
+    /* user code [DMA1_Channel4_IRQn local 0] end */
+
+    /* user code [DMA1_Channel4_IRQn local 1] begin */
+
+    /* user code [DMA1_Channel4_IRQn local 1] end */
+}
+
+/*!
     \brief      ENET Interrupt Handler
     \param[in]  none
     \param[out] none
@@ -295,4 +720,89 @@ void ENET_IRQHandler(void)
     /* user code [ENET_IRQn local 1] begin */
 
     /* user code [ENET_IRQn local 1] end */
+}
+
+/*!
+    \brief      CAN1 TX Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void CAN1_TX_IRQHandler (void)
+{
+    /* user code [CAN1_TX_IRQn local 0] begin */
+
+    /* user code [CAN1_TX_IRQn local 0] end */
+
+    /* user code [CAN1_TX_IRQn local 1] begin */
+
+    /* user code [CAN1_TX_IRQn local 1] end */
+}
+
+/*!
+    \brief      CAN1 RX0 Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void CAN1_RX0_IRQHandler (void)
+{
+    /* user code [CAN1_RX0_IRQn local 0] begin */
+
+    /* user code [CAN1_RX0_IRQn local 0] end */
+
+    /* user code [CAN1_RX0_IRQn local 1] begin */
+
+    /* user code [CAN1_RX0_IRQn local 1] end */
+}
+
+/*!
+    \brief      CAN1 RX1 Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void CAN1_RX1_IRQHandler (void)
+{
+    /* user code [CAN1_RX1_IRQn local 0] begin */
+
+    /* user code [CAN1_RX1_IRQn local 0] end */
+
+    /* user code [CAN1_RX1_IRQn local 1] begin */
+
+    /* user code [CAN1_RX1_IRQn local 1] end */
+}
+
+/*!
+    \brief      CAN1 EWMC Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void CAN1_EWMC_IRQHandler (void)
+{
+    /* user code [CAN1_EWMC_IRQn local 0] begin */
+
+    /* user code [CAN1_EWMC_IRQn local 0] end */
+
+    /* user code [CAN1_EWMC_IRQn local 1] begin */
+
+    /* user code [CAN1_EWMC_IRQn local 1] end */
+}
+
+/*!
+    \brief      DMA1 Channel7 Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void DMA1_Channel7_IRQHandler(void)
+{
+    /* user code [DMA1_Channel7_IRQn local 0] begin */
+
+    /* user code [DMA1_Channel7_IRQn local 0] end */
+
+    /* user code [DMA1_Channel7_IRQn local 1] begin */
+
+    /* user code [DMA1_Channel7_IRQn local 1] end */
 }

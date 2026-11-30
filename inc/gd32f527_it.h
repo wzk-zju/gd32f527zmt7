@@ -73,7 +73,67 @@ void SYSCFG_SINGLE_BIT_ECC_ER_IRQHandler(void);
 
 void HardFault_Handler(void);
 
+void DMA0_Channel0_IRQHandler(void);
+
+void DMA0_Channel3_IRQHandler(void);
+
+void DMA0_Channel4_IRQHandler(void);
+
+void DMA0_Channel5_IRQHandler(void);
+
+void DMA0_Channel6_IRQHandler(void);
+
+void ADC_IRQHandler(void);
+
+void CAN0_TX_IRQHandler (void);
+
+void CAN0_RX0_IRQHandler (void);
+
+void CAN0_RX1_IRQHandler (void);
+
+void CAN0_EWMC_IRQHandler (void);
+
+void I2C0_EV_IRQHandler(void);
+
+void I2C0_ER_IRQHandler(void);
+
+void I2C1_EV_IRQHandler(void);
+
+void I2C1_ER_IRQHandler(void);
+
+void SPI0_IRQHandler(void);
+
+void SPI1_IRQHandler(void);
+
+void USART0_IRQHandler(void);
+
+void USART1_IRQHandler(void);
+
+void DMA0_Channel7_IRQHandler(void);
+
+void SPI2_IRQHandler(void);
+
+void DMA1_Channel0_IRQHandler(void);
+
+void DMA1_Channel1_IRQHandler(void);
+
+void DMA1_Channel2_IRQHandler(void);
+
+void DMA1_Channel3_IRQHandler(void);
+
+void DMA1_Channel4_IRQHandler(void);
+
 void ENET_IRQHandler(void);
+
+void CAN1_TX_IRQHandler (void);
+
+void CAN1_RX0_IRQHandler (void);
+
+void CAN1_RX1_IRQHandler (void);
+
+void CAN1_EWMC_IRQHandler (void);
+
+void DMA1_Channel7_IRQHandler(void);
 
 /* user code [Public Functions] begin */
 

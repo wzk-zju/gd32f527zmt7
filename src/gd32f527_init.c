@@ -158,6 +158,59 @@ void msd_clock_init(void)
 }
 
 /*!
+    \brief      DMA initialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_dma_init(void)
+{
+    /* user code [dma_init local 0] begin */
+
+    /* user code [dma_init local 0] end */
+
+    rcu_periph_clock_enable(RCU_DMA0);
+    rcu_periph_clock_enable(RCU_DMA1);
+
+    nvic_irq_enable(DMA0_Channel0_IRQn, 6, 0);
+    nvic_irq_enable(DMA0_Channel3_IRQn, 6, 0);
+    nvic_irq_enable(DMA0_Channel4_IRQn, 6, 0);
+    nvic_irq_enable(DMA0_Channel5_IRQn, 6, 0);
+    nvic_irq_enable(DMA0_Channel6_IRQn, 6, 0);
+    nvic_irq_enable(DMA1_Channel0_IRQn, 6, 0);
+    nvic_irq_enable(DMA1_Channel1_IRQn, 6, 0);
+    nvic_irq_enable(DMA1_Channel2_IRQn, 6, 0);
+    nvic_irq_enable(DMA1_Channel3_IRQn, 6, 0);
+    nvic_irq_enable(DMA1_Channel4_IRQn, 6, 0);
+    nvic_irq_enable(DMA1_Channel7_IRQn, 6, 0);
+    nvic_irq_enable(DMA0_Channel7_IRQn, 6, 0);
+
+    /* user code [dma_init local 1] begin */
+
+    /* user code [dma_init local 1] end */
+}
+
+/*!
+    \brief      DMA deinitialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_dma_deinit(void)
+{
+    /* user code [dma_deinit local 0] begin */
+
+    /* user code [dma_deinit local 0] end */
+
+    rcu_periph_clock_disable(RCU_DMA0);
+    rcu_periph_clock_disable(RCU_DMA1);
+
+    /* user code [dma_deinit local 1] begin */
+
+    /* user code [dma_deinit local 1] end */
+}
+
+/*!
     \brief      GPIO initialization function
     \param[in]  none
     \param[out] none
@@ -407,6 +460,8 @@ void msd_adc0_init(void)
 
     /* user code [adc0_init local 0] end */
 
+    dma_single_data_parameter_struct adc0_dma_single_data_parameter;
+
     rcu_periph_clock_enable(RCU_ADC0);
 
     gpio_mode_set(PCB_ID2_A4_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, PCB_ID2_A4_PIN);
@@ -414,10 +469,36 @@ void msd_adc0_init(void)
     gpio_mode_set(PCB_ID1_A3_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, PCB_ID1_A3_PIN);
 
     adc_sync_mode_config(ADC_SYNC_MODE_INDEPENDENT);
+    adc_sync_dma_config(ADC_SYNC_DMA_DISABLE);
+    adc_sync_delay_config(ADC_SYNC_DELAY_5CYCLE);
     adc_clock_config(ADC_ADCCK_PCLK2_DIV2);
+    adc_oversample_mode_config(ADC0, ADC_OVERSAMPLING_ALL_CONVERT, ADC_OVERSAMPLING_SHIFT_NONE, ADC_OVERSAMPLING_RATIO_MUL2);
     adc_data_alignment_config(ADC0, ADC_DATAALIGN_RIGHT);
     adc_resolution_config(ADC0, ADC_RESOLUTION_12B);
+    adc_channel_length_config(ADC0, ADC_ROUTINE_CHANNEL, 2);
+    adc_special_function_config(ADC0, ADC_SCAN_MODE, ENABLE);
+    adc_routine_channel_config(ADC0, 0, ADC_CHANNEL_3, ADC_SAMPLETIME_3);
+    adc_routine_channel_config(ADC0, 1, ADC_CHANNEL_4, ADC_SAMPLETIME_3);
     adc_external_trigger_config(ADC0, ADC_ROUTINE_CHANNEL, EXTERNAL_TRIGGER_DISABLE);
+    adc_watchdog_threshold_config(ADC0, 0, 4095);
+
+    dma_single_data_para_struct_init(&adc0_dma_single_data_parameter);
+
+    adc0_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
+    adc0_dma_single_data_parameter.memory0_addr = 0x00000000;
+    adc0_dma_single_data_parameter.periph_addr = 0x4001204C;
+    adc0_dma_single_data_parameter.memory_inc = DMA_MEMORY_INCREASE_ENABLE;
+    adc0_dma_single_data_parameter.periph_memory_width = DMA_PERIPH_WIDTH_16BIT;
+    adc0_dma_single_data_parameter.direction = DMA_PERIPH_TO_MEMORY;
+    adc0_dma_single_data_parameter.number = 0;
+    adc0_dma_single_data_parameter.priority = DMA_PRIORITY_HIGH;
+    dma_single_data_mode_init(DMA1, DMA_CH4, &adc0_dma_single_data_parameter);
+
+    dma_circulation_enable(DMA1, DMA_CH4);
+    dma_channel_subperipheral_select(DMA1, DMA_CH4, DMA_SUBPERI0);
+    dma_switch_buffer_mode_enable(DMA1, DMA_CH4, DISABLE);
+
+    nvic_irq_enable(ADC_IRQn, 6, 0);
 
     /* user code [adc0_init local 1] begin */
 
@@ -439,6 +520,8 @@ void msd_adc0_deinit(void)
 
     rcu_periph_clock_disable(RCU_ADC0);
 
+    dma_deinit(DMA1, DMA_CH4);
+
     /* user code [adc0_deinit local 1] begin */
 
     /* user code [adc0_deinit local 1] end */
@@ -455,6 +538,8 @@ void msd_adc2_init(void)
     /* user code [adc2_init local 0] begin */
 
     /* user code [adc2_init local 0] end */
+
+    dma_single_data_parameter_struct adc2_dma_single_data_parameter;
 
     rcu_periph_clock_enable(RCU_ADC2);
 
@@ -483,10 +568,46 @@ void msd_adc2_init(void)
     gpio_mode_set(MCU_AIN_P12V_F4_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, MCU_AIN_P12V_F4_PIN);
 
     adc_sync_mode_config(ADC_SYNC_MODE_INDEPENDENT);
+    adc_sync_dma_config(ADC_SYNC_DMA_DISABLE);
+    adc_sync_delay_config(ADC_SYNC_DELAY_5CYCLE);
     adc_clock_config(ADC_ADCCK_PCLK2_DIV2);
+    adc_oversample_mode_config(ADC2, ADC_OVERSAMPLING_ALL_CONVERT, ADC_OVERSAMPLING_SHIFT_NONE, ADC_OVERSAMPLING_RATIO_MUL2);
     adc_data_alignment_config(ADC2, ADC_DATAALIGN_RIGHT);
     adc_resolution_config(ADC2, ADC_RESOLUTION_12B);
+    adc_channel_length_config(ADC2, ADC_ROUTINE_CHANNEL, 12);
+    adc_special_function_config(ADC2, ADC_SCAN_MODE, ENABLE);
+    adc_routine_channel_config(ADC2, 0, ADC_CHANNEL_0, ADC_SAMPLETIME_3);
+    adc_routine_channel_config(ADC2, 1, ADC_CHANNEL_4, ADC_SAMPLETIME_3);
+    adc_routine_channel_config(ADC2, 2, ADC_CHANNEL_5, ADC_SAMPLETIME_3);
+    adc_routine_channel_config(ADC2, 3, ADC_CHANNEL_6, ADC_SAMPLETIME_3);
+    adc_routine_channel_config(ADC2, 4, ADC_CHANNEL_7, ADC_SAMPLETIME_3);
+    adc_routine_channel_config(ADC2, 5, ADC_CHANNEL_8, ADC_SAMPLETIME_3);
+    adc_routine_channel_config(ADC2, 6, ADC_CHANNEL_9, ADC_SAMPLETIME_3);
+    adc_routine_channel_config(ADC2, 7, ADC_CHANNEL_10, ADC_SAMPLETIME_3);
+    adc_routine_channel_config(ADC2, 8, ADC_CHANNEL_12, ADC_SAMPLETIME_3);
+    adc_routine_channel_config(ADC2, 9, ADC_CHANNEL_13, ADC_SAMPLETIME_3);
+    adc_routine_channel_config(ADC2, 10, ADC_CHANNEL_14, ADC_SAMPLETIME_3);
+    adc_routine_channel_config(ADC2, 11, ADC_CHANNEL_15, ADC_SAMPLETIME_3);
     adc_external_trigger_config(ADC2, ADC_ROUTINE_CHANNEL, EXTERNAL_TRIGGER_DISABLE);
+    adc_watchdog_threshold_config(ADC2, 0, 4095);
+
+    dma_single_data_para_struct_init(&adc2_dma_single_data_parameter);
+
+    adc2_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
+    adc2_dma_single_data_parameter.memory0_addr = 0x00000000;
+    adc2_dma_single_data_parameter.periph_addr = 0x4001224C;
+    adc2_dma_single_data_parameter.memory_inc = DMA_MEMORY_INCREASE_ENABLE;
+    adc2_dma_single_data_parameter.periph_memory_width = DMA_PERIPH_WIDTH_16BIT;
+    adc2_dma_single_data_parameter.direction = DMA_PERIPH_TO_MEMORY;
+    adc2_dma_single_data_parameter.number = 0;
+    adc2_dma_single_data_parameter.priority = DMA_PRIORITY_HIGH;
+    dma_single_data_mode_init(DMA1, DMA_CH1, &adc2_dma_single_data_parameter);
+
+    dma_circulation_enable(DMA1, DMA_CH1);
+    dma_channel_subperipheral_select(DMA1, DMA_CH1, DMA_SUBPERI2);
+    dma_switch_buffer_mode_enable(DMA1, DMA_CH1, DISABLE);
+
+    nvic_irq_enable(ADC_IRQn, 6, 0);
 
     /* user code [adc2_init local 1] begin */
 
@@ -507,6 +628,8 @@ void msd_adc2_deinit(void)
     adc_deinit();
 
     rcu_periph_clock_disable(RCU_ADC2);
+
+    dma_deinit(DMA1, DMA_CH1);
 
     /* user code [adc2_deinit local 1] begin */
 
@@ -553,6 +676,11 @@ void msd_can0_init(void)
     can_init(CAN0, &can0_parameter);
 
     can1_filter_start_bank(14);
+
+    nvic_irq_enable(CAN0_TX_IRQn, 6, 0);
+    nvic_irq_enable(CAN0_RX0_IRQn, 6, 0);
+    nvic_irq_enable(CAN0_RX1_IRQn, 6, 0);
+    nvic_irq_enable(CAN0_EWMC_IRQn, 6, 0);
 
     /* user code [can0_init local 1] begin */
 
@@ -619,6 +747,11 @@ void msd_can1_init(void)
     can_init(CAN1, &can1_parameter);
 
     can1_filter_start_bank(14);
+
+    nvic_irq_enable(CAN1_TX_IRQn, 6, 0);
+    nvic_irq_enable(CAN1_RX0_IRQn, 6, 0);
+    nvic_irq_enable(CAN1_RX1_IRQn, 6, 0);
+    nvic_irq_enable(CAN1_EWMC_IRQn, 6, 0);
 
     /* user code [can1_init local 1] begin */
 
@@ -768,12 +901,19 @@ void msd_i2c0_init(void)
     i2c_digital_noise_filter_config(I2C0, I2C_DF_DISABLE);
     i2c_analog_noise_filter_enable(I2C0);
     i2c_clock_config(I2C0, 100000, I2C_DTCY_2);
+    i2c_smbus_type_config(I2C0, I2C_SMBUS_DEVICE);
+    i2c_pec_config(I2C0, I2C_PEC_DISABLE);
+    i2c_pec_transfer_config(I2C0, I2C_PECTRANS_DISABLE);
     i2c_stretch_scl_low_config(I2C0, I2C_SCLSTRETCH_ENABLE);
     i2c_mode_addr_config(I2C0, I2C_I2CMODE_ENABLE, I2C_ADDFORMAT_7BITS, 0x0);
     i2c_dualaddr_disable(I2C0);
     i2c_slave_response_to_gcall_config(I2C0, I2C_GCEN_DISABLE);
+    i2c_sam_timeout_disable(I2C0);
     i2c_enable(I2C0);
     i2c_ack_config(I2C0, I2C_ACK_DISABLE);
+
+    nvic_irq_enable(I2C0_EV_IRQn, 7, 0);
+    nvic_irq_enable(I2C0_ER_IRQn, 7, 0);
 
     /* user code [i2c0_init local 1] begin */
 
@@ -825,12 +965,19 @@ void msd_i2c1_init(void)
     i2c_digital_noise_filter_config(I2C1, I2C_DF_DISABLE);
     i2c_analog_noise_filter_enable(I2C1);
     i2c_clock_config(I2C1, 100000, I2C_DTCY_2);
+    i2c_smbus_type_config(I2C1, I2C_SMBUS_DEVICE);
+    i2c_pec_config(I2C1, I2C_PEC_DISABLE);
+    i2c_pec_transfer_config(I2C1, I2C_PECTRANS_DISABLE);
     i2c_stretch_scl_low_config(I2C1, I2C_SCLSTRETCH_ENABLE);
     i2c_mode_addr_config(I2C1, I2C_I2CMODE_ENABLE, I2C_ADDFORMAT_7BITS, 0x0);
     i2c_dualaddr_disable(I2C1);
     i2c_slave_response_to_gcall_config(I2C1, I2C_GCEN_DISABLE);
+    i2c_sam_timeout_disable(I2C1);
     i2c_enable(I2C1);
     i2c_ack_config(I2C1, I2C_ACK_DISABLE);
+
+    nvic_irq_enable(I2C1_ER_IRQn, 7, 0);
+    nvic_irq_enable(I2C1_EV_IRQn, 7, 0);
 
     /* user code [i2c1_init local 1] begin */
 
@@ -869,6 +1016,10 @@ void msd_spi0_init(void)
 
     /* user code [spi0_init local 0] end */
 
+    dma_single_data_parameter_struct spi0_rx_dma_single_data_parameter;
+
+    dma_single_data_parameter_struct spi0_tx_dma_single_data_parameter;
+
     spi_parameter_struct spi0_parameter;
 
     rcu_periph_clock_enable(RCU_SPI0);
@@ -896,6 +1047,44 @@ void msd_spi0_init(void)
     spi0_parameter.prescale = SPI_PSC_2;
     spi_init(SPI0, &spi0_parameter);
 
+    spi_nss_internal_low(SPI0);
+
+    spi_crc_polynomial_set(SPI0, 0x0007);
+
+    dma_single_data_para_struct_init(&spi0_rx_dma_single_data_parameter);
+
+    dma_single_data_para_struct_init(&spi0_tx_dma_single_data_parameter);
+
+    spi0_rx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
+    spi0_rx_dma_single_data_parameter.memory0_addr = 0x00000000;
+    spi0_rx_dma_single_data_parameter.periph_addr = 0x4001300C;
+    spi0_rx_dma_single_data_parameter.memory_inc = DMA_MEMORY_INCREASE_ENABLE;
+    spi0_rx_dma_single_data_parameter.periph_memory_width = DMA_PERIPH_WIDTH_8BIT;
+    spi0_rx_dma_single_data_parameter.direction = DMA_PERIPH_TO_MEMORY;
+    spi0_rx_dma_single_data_parameter.number = 0;
+    spi0_rx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
+    dma_single_data_mode_init(DMA1, DMA_CH0, &spi0_rx_dma_single_data_parameter);
+
+    dma_circulation_disable(DMA1, DMA_CH0);
+    dma_channel_subperipheral_select(DMA1, DMA_CH0, DMA_SUBPERI3);
+    dma_switch_buffer_mode_enable(DMA1, DMA_CH0, DISABLE);
+
+    spi0_tx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
+    spi0_tx_dma_single_data_parameter.memory0_addr = 0x00000000;
+    spi0_tx_dma_single_data_parameter.periph_addr = 0x4001300C;
+    spi0_tx_dma_single_data_parameter.memory_inc = DMA_MEMORY_INCREASE_ENABLE;
+    spi0_tx_dma_single_data_parameter.periph_memory_width = DMA_PERIPH_WIDTH_8BIT;
+    spi0_tx_dma_single_data_parameter.direction = DMA_MEMORY_TO_PERIPH;
+    spi0_tx_dma_single_data_parameter.number = 0;
+    spi0_tx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
+    dma_single_data_mode_init(DMA1, DMA_CH3, &spi0_tx_dma_single_data_parameter);
+
+    dma_circulation_disable(DMA1, DMA_CH3);
+    dma_channel_subperipheral_select(DMA1, DMA_CH3, DMA_SUBPERI3);
+    dma_switch_buffer_mode_enable(DMA1, DMA_CH3, DISABLE);
+
+    nvic_irq_enable(SPI0_IRQn, 6, 0);
+
     /* user code [spi0_init local 1] begin */
 
     /* user code [spi0_init local 1] end */
@@ -916,6 +1105,10 @@ void msd_spi0_deinit(void)
 
     rcu_periph_clock_disable(RCU_SPI0);
 
+    dma_deinit(DMA1, DMA_CH0);
+
+    dma_deinit(DMA1, DMA_CH3);
+
     /* user code [spi0_deinit local 1] begin */
 
     /* user code [spi0_deinit local 1] end */
@@ -932,6 +1125,10 @@ void msd_spi1_init(void)
     /* user code [spi1_init local 0] begin */
 
     /* user code [spi1_init local 0] end */
+
+    dma_single_data_parameter_struct spi1_rx_dma_single_data_parameter;
+
+    dma_single_data_parameter_struct spi1_tx_dma_single_data_parameter;
 
     spi_parameter_struct spi1_parameter;
 
@@ -960,6 +1157,43 @@ void msd_spi1_init(void)
     spi1_parameter.prescale = SPI_PSC_2;
     spi_init(SPI1, &spi1_parameter);
 
+    spi_nss_internal_low(SPI1);
+    spi_crc_polynomial_set(SPI1, 0x0007);
+
+    dma_single_data_para_struct_init(&spi1_rx_dma_single_data_parameter);
+
+    dma_single_data_para_struct_init(&spi1_tx_dma_single_data_parameter);
+
+    spi1_rx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
+    spi1_rx_dma_single_data_parameter.memory0_addr = 0x00000000;
+    spi1_rx_dma_single_data_parameter.periph_addr = 0x4000380C;
+    spi1_rx_dma_single_data_parameter.memory_inc = DMA_MEMORY_INCREASE_ENABLE;
+    spi1_rx_dma_single_data_parameter.periph_memory_width = DMA_PERIPH_WIDTH_8BIT;
+    spi1_rx_dma_single_data_parameter.direction = DMA_PERIPH_TO_MEMORY;
+    spi1_rx_dma_single_data_parameter.number = 0;
+    spi1_rx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
+    dma_single_data_mode_init(DMA0, DMA_CH3, &spi1_rx_dma_single_data_parameter);
+
+    dma_circulation_disable(DMA0, DMA_CH3);
+    dma_channel_subperipheral_select(DMA0, DMA_CH3, DMA_SUBPERI0);
+    dma_switch_buffer_mode_enable(DMA0, DMA_CH3, DISABLE);
+
+    spi1_tx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
+    spi1_tx_dma_single_data_parameter.memory0_addr = 0x00000000;
+    spi1_tx_dma_single_data_parameter.periph_addr = 0x4000380C;
+    spi1_tx_dma_single_data_parameter.memory_inc = DMA_MEMORY_INCREASE_ENABLE;
+    spi1_tx_dma_single_data_parameter.periph_memory_width = DMA_PERIPH_WIDTH_8BIT;
+    spi1_tx_dma_single_data_parameter.direction = DMA_MEMORY_TO_PERIPH;
+    spi1_tx_dma_single_data_parameter.number = 0;
+    spi1_tx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
+    dma_single_data_mode_init(DMA0, DMA_CH4, &spi1_tx_dma_single_data_parameter);
+
+    dma_circulation_disable(DMA0, DMA_CH4);
+    dma_channel_subperipheral_select(DMA0, DMA_CH4, DMA_SUBPERI0);
+    dma_switch_buffer_mode_enable(DMA0, DMA_CH4, DISABLE);
+
+    nvic_irq_enable(SPI1_IRQn, 6, 0);
+
     /* user code [spi1_init local 1] begin */
 
     /* user code [spi1_init local 1] end */
@@ -980,6 +1214,10 @@ void msd_spi1_deinit(void)
 
     rcu_periph_clock_disable(RCU_SPI1);
 
+    dma_deinit(DMA0, DMA_CH3);
+
+    dma_deinit(DMA0, DMA_CH4);
+
     /* user code [spi1_deinit local 1] begin */
 
     /* user code [spi1_deinit local 1] end */
@@ -996,6 +1234,10 @@ void msd_spi2_init(void)
     /* user code [spi2_init local 0] begin */
 
     /* user code [spi2_init local 0] end */
+
+    dma_single_data_parameter_struct spi2_rx_dma_single_data_parameter;
+
+    dma_single_data_parameter_struct spi2_tx_dma_single_data_parameter;
 
     spi_parameter_struct spi2_parameter;
 
@@ -1024,6 +1266,43 @@ void msd_spi2_init(void)
     spi2_parameter.prescale = SPI_PSC_2;
     spi_init(SPI2, &spi2_parameter);
 
+    spi_nss_internal_low(SPI2);
+    spi_crc_polynomial_set(SPI2, 0x0007);
+
+    dma_single_data_para_struct_init(&spi2_rx_dma_single_data_parameter);
+
+    dma_single_data_para_struct_init(&spi2_tx_dma_single_data_parameter);
+
+    spi2_rx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
+    spi2_rx_dma_single_data_parameter.memory0_addr = 0x00000000;
+    spi2_rx_dma_single_data_parameter.periph_addr = 0x40003C0C;
+    spi2_rx_dma_single_data_parameter.memory_inc = DMA_MEMORY_INCREASE_ENABLE;
+    spi2_rx_dma_single_data_parameter.periph_memory_width = DMA_PERIPH_WIDTH_8BIT;
+    spi2_rx_dma_single_data_parameter.direction = DMA_PERIPH_TO_MEMORY;
+    spi2_rx_dma_single_data_parameter.number = 0;
+    spi2_rx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
+    dma_single_data_mode_init(DMA0, DMA_CH0, &spi2_rx_dma_single_data_parameter);
+
+    dma_circulation_disable(DMA0, DMA_CH0);
+    dma_channel_subperipheral_select(DMA0, DMA_CH0, DMA_SUBPERI0);
+    dma_switch_buffer_mode_enable(DMA0, DMA_CH0, DISABLE);
+
+    spi2_tx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
+    spi2_tx_dma_single_data_parameter.memory0_addr = 0x00000000;
+    spi2_tx_dma_single_data_parameter.periph_addr = 0x40003C0C;
+    spi2_tx_dma_single_data_parameter.memory_inc = DMA_MEMORY_INCREASE_ENABLE;
+    spi2_tx_dma_single_data_parameter.periph_memory_width = DMA_PERIPH_WIDTH_8BIT;
+    spi2_tx_dma_single_data_parameter.direction = DMA_MEMORY_TO_PERIPH;
+    spi2_tx_dma_single_data_parameter.number = 0;
+    spi2_tx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
+    dma_single_data_mode_init(DMA0, DMA_CH7, &spi2_tx_dma_single_data_parameter);
+
+    dma_circulation_disable(DMA0, DMA_CH7);
+    dma_channel_subperipheral_select(DMA0, DMA_CH7, DMA_SUBPERI0);
+    dma_switch_buffer_mode_enable(DMA0, DMA_CH7, DISABLE);
+
+    nvic_irq_enable(SPI2_IRQn, 6, 0);
+
     /* user code [spi2_init local 1] begin */
 
     /* user code [spi2_init local 1] end */
@@ -1044,6 +1323,10 @@ void msd_spi2_deinit(void)
 
     rcu_periph_clock_disable(RCU_SPI2);
 
+    dma_deinit(DMA0, DMA_CH0);
+
+    dma_deinit(DMA0, DMA_CH7);
+
     /* user code [spi2_deinit local 1] begin */
 
     /* user code [spi2_deinit local 1] end */
@@ -1061,6 +1344,10 @@ void msd_usart0_init(void)
 
     /* user code [usart0_init local 0] end */
 
+    dma_single_data_parameter_struct usart0_rx_dma_single_data_parameter;
+
+    dma_single_data_parameter_struct usart0_tx_dma_single_data_parameter;
+
     rcu_periph_clock_enable(RCU_USART0);
 
     gpio_af_set(MCU_AFE_RX_B7_GPIO_PORT, GPIO_AF_7, MCU_AFE_RX_B7_PIN);
@@ -1077,13 +1364,58 @@ void msd_usart0_init(void)
     usart_stop_bit_set(USART0, USART_STB_1BIT);
     usart_receive_config(USART0, USART_RECEIVE_ENABLE);
     usart_transmit_config(USART0, USART_TRANSMIT_ENABLE);
+    usart_irda_lowpower_config(USART0, USART_IRLP_NORMAL);
+    usart_guard_time_config(USART0, 0);
+    usart_receiver_timeout_threshold_config(USART0, 0);
+    usart_block_length_config(USART0, 0);
+    usart_smartcard_autoretry_config(USART0, 0);
     usart_oversample_config(USART0, USART_OVSMOD_16);
     usart_sample_bit_config(USART0, USART_OSB_3BIT);
+    usart_mute_mode_wakeup_config(USART0, USART_WM_IDLE);
+    usart_address_config(USART0, 0);
+    usart_lin_break_detection_length_config(USART0, USART_LBLEN_10B);
+    usart_prescaler_config(USART0, 1);
+    usart_prescaler_config(USART0, 1);
+    usart_synchronous_clock_config(USART0, USART_CLEN_NONE, USART_CPH_1CK, USART_CPL_LOW);
     usart_data_first_config(USART0, USART_MSBF_LSB);
     usart_invert_config(USART0, USART_TXPIN_DISABLE);
     usart_invert_config(USART0, USART_RXPIN_DISABLE);
     usart_invert_config(USART0, USART_DINV_DISABLE);
     usart_enable(USART0);
+
+    dma_single_data_para_struct_init(&usart0_rx_dma_single_data_parameter);
+
+    dma_single_data_para_struct_init(&usart0_tx_dma_single_data_parameter);
+
+    usart0_rx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
+    usart0_rx_dma_single_data_parameter.memory0_addr = 0x00000000;
+    usart0_rx_dma_single_data_parameter.periph_addr = 0x40011004;
+    usart0_rx_dma_single_data_parameter.memory_inc = DMA_MEMORY_INCREASE_ENABLE;
+    usart0_rx_dma_single_data_parameter.periph_memory_width = DMA_PERIPH_WIDTH_8BIT;
+    usart0_rx_dma_single_data_parameter.direction = DMA_PERIPH_TO_MEMORY;
+    usart0_rx_dma_single_data_parameter.number = 0;
+    usart0_rx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
+    dma_single_data_mode_init(DMA1, DMA_CH2, &usart0_rx_dma_single_data_parameter);
+
+    dma_circulation_disable(DMA1, DMA_CH2);
+    dma_channel_subperipheral_select(DMA1, DMA_CH2, DMA_SUBPERI4);
+    dma_switch_buffer_mode_enable(DMA1, DMA_CH2, DISABLE);
+
+    usart0_tx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
+    usart0_tx_dma_single_data_parameter.memory0_addr = 0x00000000;
+    usart0_tx_dma_single_data_parameter.periph_addr = 0x40011004;
+    usart0_tx_dma_single_data_parameter.memory_inc = DMA_MEMORY_INCREASE_ENABLE;
+    usart0_tx_dma_single_data_parameter.periph_memory_width = DMA_PERIPH_WIDTH_8BIT;
+    usart0_tx_dma_single_data_parameter.direction = DMA_MEMORY_TO_PERIPH;
+    usart0_tx_dma_single_data_parameter.number = 0;
+    usart0_tx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
+    dma_single_data_mode_init(DMA1, DMA_CH7, &usart0_tx_dma_single_data_parameter);
+
+    dma_circulation_disable(DMA1, DMA_CH7);
+    dma_channel_subperipheral_select(DMA1, DMA_CH7, DMA_SUBPERI4);
+    dma_switch_buffer_mode_enable(DMA1, DMA_CH7, DISABLE);
+
+    nvic_irq_enable(USART0_IRQn, 6, 0);
 
     /* user code [usart0_init local 1] begin */
 
@@ -1105,6 +1437,10 @@ void msd_usart0_deinit(void)
 
     rcu_periph_clock_disable(RCU_USART0);
 
+    dma_deinit(DMA1, DMA_CH2);
+
+    dma_deinit(DMA1, DMA_CH7);
+
     /* user code [usart0_deinit local 1] begin */
 
     /* user code [usart0_deinit local 1] end */
@@ -1122,6 +1458,10 @@ void msd_usart1_init(void)
 
     /* user code [usart1_init local 0] end */
 
+    dma_single_data_parameter_struct usart1_rx_dma_single_data_parameter;
+
+    dma_single_data_parameter_struct usart1_tx_dma_single_data_parameter;
+
     rcu_periph_clock_enable(RCU_USART1);
 
     gpio_af_set(INTRS485_TX_D5_GPIO_PORT, GPIO_AF_7, INTRS485_TX_D5_PIN);
@@ -1138,13 +1478,58 @@ void msd_usart1_init(void)
     usart_stop_bit_set(USART1, USART_STB_1BIT);
     usart_receive_config(USART1, USART_RECEIVE_ENABLE);
     usart_transmit_config(USART1, USART_TRANSMIT_ENABLE);
+    usart_irda_lowpower_config(USART1, USART_IRLP_NORMAL);
+    usart_guard_time_config(USART1, 0);
+    usart_receiver_timeout_threshold_config(USART1, 0);
+    usart_block_length_config(USART1, 0);
+    usart_smartcard_autoretry_config(USART1, 0);
     usart_oversample_config(USART1, USART_OVSMOD_16);
     usart_sample_bit_config(USART1, USART_OSB_3BIT);
+    usart_mute_mode_wakeup_config(USART1, USART_WM_IDLE);
+    usart_address_config(USART1, 0);
+    usart_lin_break_detection_length_config(USART1, USART_LBLEN_10B);
+    usart_prescaler_config(USART1, 1);
+    usart_prescaler_config(USART1, 1);
+    usart_synchronous_clock_config(USART1, USART_CLEN_NONE, USART_CPH_1CK, USART_CPL_LOW);
     usart_data_first_config(USART1, USART_MSBF_LSB);
     usart_invert_config(USART1, USART_TXPIN_DISABLE);
     usart_invert_config(USART1, USART_RXPIN_DISABLE);
     usart_invert_config(USART1, USART_DINV_DISABLE);
     usart_enable(USART1);
+
+    dma_single_data_para_struct_init(&usart1_rx_dma_single_data_parameter);
+
+    dma_single_data_para_struct_init(&usart1_tx_dma_single_data_parameter);
+
+    usart1_rx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
+    usart1_rx_dma_single_data_parameter.memory0_addr = 0x00000000;
+    usart1_rx_dma_single_data_parameter.periph_addr = 0x40004404;
+    usart1_rx_dma_single_data_parameter.memory_inc = DMA_MEMORY_INCREASE_ENABLE;
+    usart1_rx_dma_single_data_parameter.periph_memory_width = DMA_PERIPH_WIDTH_8BIT;
+    usart1_rx_dma_single_data_parameter.direction = DMA_PERIPH_TO_MEMORY;
+    usart1_rx_dma_single_data_parameter.number = 0;
+    usart1_rx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
+    dma_single_data_mode_init(DMA0, DMA_CH5, &usart1_rx_dma_single_data_parameter);
+
+    dma_circulation_disable(DMA0, DMA_CH5);
+    dma_channel_subperipheral_select(DMA0, DMA_CH5, DMA_SUBPERI4);
+    dma_switch_buffer_mode_enable(DMA0, DMA_CH5, DISABLE);
+
+    usart1_tx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
+    usart1_tx_dma_single_data_parameter.memory0_addr = 0x00000000;
+    usart1_tx_dma_single_data_parameter.periph_addr = 0x40004404;
+    usart1_tx_dma_single_data_parameter.memory_inc = DMA_MEMORY_INCREASE_ENABLE;
+    usart1_tx_dma_single_data_parameter.periph_memory_width = DMA_PERIPH_WIDTH_8BIT;
+    usart1_tx_dma_single_data_parameter.direction = DMA_MEMORY_TO_PERIPH;
+    usart1_tx_dma_single_data_parameter.number = 0;
+    usart1_tx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
+    dma_single_data_mode_init(DMA0, DMA_CH6, &usart1_tx_dma_single_data_parameter);
+
+    dma_circulation_disable(DMA0, DMA_CH6);
+    dma_channel_subperipheral_select(DMA0, DMA_CH6, DMA_SUBPERI4);
+    dma_switch_buffer_mode_enable(DMA0, DMA_CH6, DISABLE);
+
+    nvic_irq_enable(USART1_IRQn, 6, 0);
 
     /* user code [usart1_init local 1] begin */
 
@@ -1165,6 +1550,10 @@ void msd_usart1_deinit(void)
     usart_deinit(USART1);
 
     rcu_periph_clock_disable(RCU_USART1);
+
+    dma_deinit(DMA0, DMA_CH5);
+
+    dma_deinit(DMA0, DMA_CH6);
 
     /* user code [usart1_deinit local 1] begin */
 

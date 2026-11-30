@@ -41,7 +41,7 @@
 							<builder buildPath="${workspace_loc:/${ProjName}}/GD ARM MCU Debug" id="com.gigadevice.mbs.arm.builder.1543810631" keepEnvironmentInBuildfile="false" managedBuildOn="true" name="Gnu Make Builder" superClass="com.gigadevice.mbs.arm.builder"/>
 							<tool id="com.gigadevice.mbs.arm.tool.CCompiler.449769803" name="GD ARM MCU C Compiler" superClass="com.gigadevice.mbs.arm.tool.CCompiler">
 								<option IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false" id="com.gigadevice.mbs.arm.option.CCompiler.includes.files.180429773" superClass="com.gigadevice.mbs.arm.option.CCompiler.includes.files" useByScannerDiscovery="true" valueType="includeFiles">
-									<listOptionValue builtIn="false" value="&quot;../src/bsp/port/arch/cc.h&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;../src/bsp/bsp_port.h&quot;"/>
 								</option>
 								<option IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false" id="com.gigadevice.mbs.arm.option.CCompiler.includes.paths.763912231" name="Include paths (-I)" superClass="com.gigadevice.mbs.arm.option.CCompiler.includes.paths" useByScannerDiscovery="true" valueType="includePath">
 									<listOptionValue builtIn="false" value="&quot;../MiddleWares/Third_Party/FreeRTOS-11.1.0/include&quot;"/>
@@ -80,7 +80,6 @@
 									<listOptionValue builtIn="false" value="IRC16M_STARTUP_TIMEOUT=1280"/>
 									<listOptionValue builtIn="false" value="IRC16M_TRIM_ADJUST_VALUE=16"/>
 									<listOptionValue builtIn="false" value="HXTAL_VALUE=20000000"/>
-									<listOptionValue builtIn="false" value="BCU_DEBUG_DISABLE_EXTERNAL_WATCHDOG"/>
 									<listOptionValue builtIn="false" value="GD_ECLIPSE_GCC"/>
 									<listOptionValue builtIn="false" value="USE_STDPERIPH_DRIVER"/>
 								</option>
@@ -126,9 +125,9 @@
 					<sourceEntries>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name=".settings"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="FREERTOS"/>
-						<entry excluding="Src/ethernetif.c|Src/netconf.c" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="LWIP"/>
+						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="LWIP"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="MiddleWares"/>
-						<entry excluding="cmsis/src/syscalls.c" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="firmware"/>
+						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="firmware"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="gcc_startup"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="inc"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="ldscripts"/>
@@ -179,7 +178,7 @@
 							<builder buildPath="${workspace_loc:/${ProjName}}/GD ARM MCU Release" id="com.gigadevice.mbs.arm.builder.1479955518" keepEnvironmentInBuildfile="false" managedBuildOn="true" name="Gnu Make Builder" superClass="com.gigadevice.mbs.arm.builder"/>
 							<tool id="com.gigadevice.mbs.arm.tool.CCompiler.337327002" name="GD ARM MCU C Compiler" superClass="com.gigadevice.mbs.arm.tool.CCompiler">
 								<option IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false" id="com.gigadevice.mbs.arm.option.CCompiler.includes.files.180429772" superClass="com.gigadevice.mbs.arm.option.CCompiler.includes.files" useByScannerDiscovery="true" valueType="includeFiles">
-									<listOptionValue builtIn="false" value="&quot;../src/bsp/port/arch/cc.h&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;../src/bsp/bsp_port.h&quot;"/>
 								</option>
 								<option IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false" id="com.gigadevice.mbs.arm.option.CCompiler.includes.paths.665815976" name="Include paths (-I)" superClass="com.gigadevice.mbs.arm.option.CCompiler.includes.paths" useByScannerDiscovery="true" valueType="includePath">
 									<listOptionValue builtIn="false" value="&quot;../MiddleWares/Third_Party/FreeRTOS-11.1.0/include&quot;"/>
@@ -263,9 +262,9 @@
 					<sourceEntries>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name=".settings"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="FREERTOS"/>
-						<entry excluding="Src/ethernetif.c|Src/netconf.c" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="LWIP"/>
+						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="LWIP"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="MiddleWares"/>
-						<entry excluding="cmsis/src/syscalls.c" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="firmware"/>
+						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="firmware"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="gcc_startup"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="inc"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="ldscripts"/>

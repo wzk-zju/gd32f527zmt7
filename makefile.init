@@ -1,0 +1,9 @@
+# EB's generated makefile includes this project-local hook before dependencies.
+# Apply compatibility fixes before make decides which source files need rebuilding.
+# $(error) stops the build if the installed EB template is no longer recognised.
+ifneq ($(strip $(MAKECMDGOALS)),clean)
+EB_PATCH_RESULT := $(shell python "../tools/eb_patch.py" "..")
+ifeq ($(findstring EB_PATCH_OK,$(EB_PATCH_RESULT)),)
+$(error EB compatibility patch failed; see the Python diagnostic above)
+endif
+endif

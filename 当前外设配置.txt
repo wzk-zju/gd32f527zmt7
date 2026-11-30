@@ -1,355 +1,92 @@
 ﻿GD32F527ZMT7 当前外设完整配置说明
-配置日期：2026-11-30
-工程：gd32f527zmt7；配置源：GD32F527ZMT7_BCU.gdc
-EB：GD32EmbeddedBuilder 1.5.11；标准库 GD32F527 V1.4.0；GCC 9.2.1
-硬件：原 STM32F407 板改为 GD32F527ZMT7；网络实际使用 LAN8720 插件。
+日期：2026-11-30；硬件：GD32F527ZMT7 + LAN8720 插件；EB 1.5.11。
 
-一、代码管理和当前完成范围
-1. 外设、DMA、NVIC 设置保存在 .gdc；src/main.c、gd32f527_init.c、
-   gd32f527_it.c 以及 inc 对应头文件由 EB 原生生成器生成。
-2. main 仍按 EB 顺序执行 system/clock/DMA/GPIO/ADC/CAN/ENET/I2C/SPI/
-   USART 初始化，创建默认任务后启动 FreeRTOS，没有 app_run 替代路径。
-3. 个人驱动放 src/bsp，应用/任务放 src/app；当前个人文件没有改动。
-   现有 LAN8720 和 SysTick/看门狗适配继续位于已有 user code 区域。
-4. 本次完成 12 路独立 DMA 资源配置和 30 条新增 NVIC 中断配置。
-   ADC 扫描序列已按选用引脚配置。没有新增各外设的业务收发任务。
-5. 必须区分 NVIC 使能和外设中断源使能：本次新开的是 NVIC 通路。
-   EB 为新增中断生成了空处理入口，尚未实现业务 ISR。
-   DMA 完成/半传输/错误中断源、USART IDLE/RBNE/TBE、CAN RX/TX/错误、
-   I2C 事件/错误、SPI 事件/错误、ADC EOC/溢出等中断源当前均未打开。
-   以后在 src/bsp 实现处理函数，在生成文件的 user code 区调用；先完成
-   标志处理/清除和缓冲区准备，再打开相应外设中断源，避免空 ISR 重入。
-6. 通用 DMA 通道初始化后仍关闭，内存地址=0、传输数量=0；没有向地址 0
-   启动搬运。ADC 本身没有使能、校准或启动转换，各外设 DMA 请求也未开启。
-   ENET 自带 DMA 正常使用，独立于下面 DMA0/DMA1 的通道分配。
+一、代码边界（本次调整后）
+src/app：仅保留 .gitkeep，等待以后用户自己的应用和任务，没有预建 APP。
+src/bsp：仅 bsp_board.c/.h、bsp_enet.c/.h、bsp_port.h，共5个文件。
+- bsp_board：启动SysTick适配；未接控制台时提供弱I/O空实现。
+- bsp_enet：LAN8720复位、地址识别、MDIO、协商/链路监测及IRQ开启时序。
+- bsp_port：24行左右的SDK/lwIP类型和PHY参数兼容头，没有复制SDK头文件。
+EB生成的 main.c、gd32f527_init.c、gd32f527_it.c、LWIP/Src/netconf.c、
+LWIP/Src/ethernetif.c、firmware/cmsis/src/syscalls.c 全部正常参与编译。
+不再排除两份网络源文件，不再使用app_network或bsp_ethernetif替代它们。
+生成的时钟、GPIO、DMA、ADC、CAN、I2C、SPI、USART初始化仍执行。
+ENET初始化也恢复执行生成的GPIO/时钟/RMII/DMA复位代码；用户区仅连接
+LAN8720复位及PHY相关的enet_init调用适配，MAC/DMA使用SDK自身的实现。
 
-二、系统与时钟
-CPU：Cortex-M33，硬浮点 fpv5-sp-d16；FreeRTOS 非 TrustZone 端口。
-HXTAL：20 MHz 外部晶体；PLL 输入 HXTAL/20=1 MHz；N=400；P=2。
-SYSCLK/HCLK：200 MHz；AHB /1；APB1 /4=50 MHz；APB2 /4=50 MHz。
-PLLQ /4，对应 100 MHz；本次将 .gdc 中原 /9 对齐到已运行源码的 /4。
-ADC 时钟：PCLK2/2=25 MHz。SPI0 源 APB2，SPI1/2 源 APB1，均 50 MHz。
-LXTAL：PC14/PC15 已分配晶体引脚；当前 msd_clock_init 未启动 LXTAL/RTC。
-电源：高驱动供电配置由生成代码开启。
-SysTick：HCLK，1 kHz；启动外设初始化期间停止中断型 SysTick。
-LAN8720 上电延时使用无中断的 SysTick 轮询，RTOS 启动后接管 1 kHz tick。
-中断优先级分组：4 位抢占、0 位子优先级。数值越小优先级越高。
+二、生成代码的小补丁
+netconf.c、ethernetif.c 的部分函数没有 user code 区域，因此在保持生成
+实现的基础上，由 tools/eb_patch.py 应用小补丁（具备幂等性和模板检查）：
+1. 把生成的整个网口/地址初始化放到TCP/IP线程回调，保留生成的IP/DHCP分支。
+2. DHCP任务仍由EB生成；仅补齐core lock和DHCP分配失败的空指针检查。
+3. 生成的收发代码补齐DMA所有权、帧长/错误检查；TX忙/失败返回错误，
+   避免原有无限等待；RX等待超时也检查描述符，避免坏帧导致后续帧滞留。
+4. 信号量和接收任务创建后才打开RX IRQ；校验和选择直接由EB生成。
+项目根目录 makefile.init 使用EB自带的Makefile扩展入口，在依赖检查前执行
+此脚本；失败会通过make的error明确停止，适用于Debug和Release。
+因此在EB GUI中重新生成后，正常点击“构建”就会自动补回这些修正。
+需要Python3在PATH中；仅生成后尚未构建时，文件显示的是EB原始生成结果。
+脚本不更改.gdc，不修改ADC/CAN/I2C/SPI/USART参数，也不新增业务任务。
+若EB升级导致原函数结构改变，脚本会报错停止，不按模糊匹配修改。
 
-三、外设参数摘要
-ADC0：12 bit，右对齐，独立模式；扫描长度 2；Rank0=IN3/PA3、
-      Rank1=IN4/PA4；采样时间均沿用 EB 默认 3 cycles。
-ADC2：12 bit，右对齐，独立模式；扫描长度 12；顺序为
-      IN0、IN4、IN5、IN6、IN7、IN8、IN9、IN10、IN12、IN13、IN14、IN15。
-      对应引脚见第五节；采样时间均为 3 cycles。
-      两 ADC 都关闭连续转换、外部触发、硬件过采样、模拟看门狗；
-      硬件过采样寄存器的 ratio=2/shift=0 是预置值，不代表已启用过采样。
-      当前扫描使用软件触发方式，转换尚未启动；DMA 为循环模式。
-      3 cycles 尚未按实际模拟源阻抗验证，正式采样驱动接入时需核对。
-CAN0：PA11 RX、PA12 TX，AF9。CAN1：PB12 RX、PB13 TX，AF9。
-      均为普通模式；Prescaler=9，SJW=1TQ，BS1=3TQ，BS2=2TQ。
-      基于 50 MHz 的实际配置速率约为 925925.93 bit/s：
-      50 MHz / [9 × (1+3+2)]，并非标准 500 kbit/s 或 1 Mbit/s。
-      这是原工程参数，本次保留；接入实际 CAN 网络前须匹配对端速率。
-      自动离线恢复、自动唤醒、自动重传、时间触发、FIFO覆盖均关闭。
-      尚未配置接收过滤器，CAN1 过滤器起始 bank=14，无 CAN DMA。
-I2C0：PB8 SCL、PB9 SDA，AF4。I2C1：PF1 SCL、PF0 SDA，AF4。
-      100 kHz，7 bit 地址，own address=0，duty=2；开漏，内部上拉。
-      模拟滤波开，数字滤波关，时钟拉伸开，PEC/双地址/广播响应关。
-      外设已使能，初始 ACK 关闭；主机接收事务需由驱动管理 ACK/STOP。
-      EEPROM/RTC 等从机地址尚未由驱动指定。
-      使用事件/错误 NVIC 通路，当前无 I2C DMA 和事务状态机。
-SPI0：PB3 SCK、PB4 MISO、PB5 MOSI，AF5。
-SPI1：PB10 SCK、PB14 MISO、PB15 MOSI，AF5。
-SPI2：PC10 SCK、PC11 MISO、PC12 MOSI，AF6。
-      三路均为全双工主机，8 bit，MSB先行，模式0 (CPOL=0/CPHA=0)，
-      软件 NSS，/2 分频，实际 SCK=25 MHz，CRC/TI模式未启用。
-      已配置 RX/TX DMA，但尚无启动传输；片选由 GPIO/个人驱动管理。
-USART0：PB6 TX、PB7 RX，AF7；USART1：PD5 TX、PD6 RX，AF7。
-      均 115200 bit/s，8N1，收发使能，16倍过采样，3位采样，LSB先行。
-      无 RTS/CTS；数据/引脚不反相；RX/TX DMA 配置为单次模式。
-      RS485 方向 GPIO 独立控制，尚未实现自动方向/收发驱动。
-未启用：片内 RTC、通用 TIMER、DAC、USB、SDIO、EXMC、IWDG/FWDGT、WWDG。
-GPIO 输入没有配置 EXTI；名称含 INT 的 GPIO 也仍为普通输入。
+三、EB统一管理的网络和RTOS配置
+DHCP：关闭（保留用户刚刚在EB中的选择）。
+静态IP：172.30.1.154；掩码255.255.0.0；网关10.50.3.1。
+MAC：00:00:00:00:00:00（沿用原工程；正式组网需配置有效独立地址）。
+网关不在当前静态IP子网内，此处未替用户重新选择网关。
+以上地址已迁回.gdc，由EB生成main.h；不再维护app_net_config.h。
+FreeRTOS heap：12288字节；TCPIP_THREAD_STACKSIZE：2048，实际port按字节换算。
+TCP/IP core locking：启用；硬件校验和关闭，软件校验和启用。
+SYS_LIGHTWEIGHT_PROT=1：EB无对应设置，保留lwipopts.h用户区中的两行修正。
+FreeRTOS 11.1.0，动态内存，抢占式，1kHz tick，8级任务优先级。
+默认任务优先级1/栈260字，创建lwIP后删除；TCPIP优先级6；网卡接收优先级7/
+栈350字（恢复生成器默认）；软件定时器优先级2/栈128字/队列10。
+只有EB勾选DHCP时才生成DHCP任务（优先级4/栈260字），不再有个人DHCP实现。
+lwIP 2.2.1，MEM_SIZE=15360，PBUF_POOL_SIZE=10，每项1500字节；TCP MSS1460，
+发送缓冲/接收窗口各2920，发送队列12；TCP/IP邮箱5；ICMP/TCP/UDP开，DNS/
+socket/netconn关。所有生成参数和保留的用户区覆盖见后面的完整头文件。
 
-四、DMA 通道分配与全部参数
-选择依据：EB 安装目录 PeriConfig/GD32F527/SystemParameters/DMAConfig.xml。
-GD32F527 使用固定 DMA 请求映射，不是任意 DMAMUX 通道。
-I2C0 RX 的可选 DMA0_CH0/5 分别与 SPI2 RX、USART1 RX 冲突；
-I2C0 TX 的 CH6/7、I2C1 TX 的 CH7 也与现有 USART1 TX/SPI2 TX 冲突。
-因此两路 I2C 保留中断方案，不复用正在分配给其他外设的 DMA 通道。
-DMA0 空闲：CH1、CH2；DMA1 空闲：CH5、CH6。
-这些空闲通道只能服务其硬件支持的请求，不能直接任意分给 I2C。
-共用参数：外设地址固定，内存递增，单次数据模式(非 FIFO 多数据)，
-          单存储区 Memory0，双缓冲关闭，外设/内存 burst=Single；
-          通道关闭、内存0/1地址=0、传输数量=0。
-          NVIC 优先级=6/0；DMA 中断掩码仍为复位关闭状态。
-传输启动顺序：业务驱动准备缓冲区和长度 -> 清除旧标志 -> 配置所需
-              完成/错误 ISR -> 开启中断源和外设 DMA 请求 -> 使能通道。
-              结束后按 SPI BUSY/USART TC/I2C STOP 等外设规则收尾。
-
-请求 | 通道 | 外设地址 | 方向 | 位宽 | 循环 | 仲裁优先级 | 请求选择器
-ADC0 | DMA1_CH4 | 0x4001204C | Peripheral To Memory | 16-bit | Enable | High | DMA_SUBPERI0
-ADC2 | DMA1_CH1 | 0x4001224C | Peripheral To Memory | 16-bit | Enable | High | DMA_SUBPERI2
-SPI0_RX | DMA1_CH0 | 0x4001300C | Peripheral To Memory | 8-bit | Disable | Middle | DMA_SUBPERI3
-SPI0_TX | DMA1_CH3 | 0x4001300C | Memory To Peripheral | 8-bit | Disable | Middle | DMA_SUBPERI3
-SPI1_RX | DMA0_CH3 | 0x4000380C | Peripheral To Memory | 8-bit | Disable | Middle | DMA_SUBPERI0
-SPI1_TX | DMA0_CH4 | 0x4000380C | Memory To Peripheral | 8-bit | Disable | Middle | DMA_SUBPERI0
-SPI2_RX | DMA0_CH0 | 0x40003C0C | Peripheral To Memory | 8-bit | Disable | Middle | DMA_SUBPERI0
-SPI2_TX | DMA0_CH7 | 0x40003C0C | Memory To Peripheral | 8-bit | Disable | Middle | DMA_SUBPERI0
-USART0_RX | DMA1_CH2 | 0x40011004 | Peripheral To Memory | 8-bit | Disable | Middle | DMA_SUBPERI4
-USART0_TX | DMA1_CH7 | 0x40011004 | Memory To Peripheral | 8-bit | Disable | Middle | DMA_SUBPERI4
-USART1_RX | DMA0_CH5 | 0x40004404 | Peripheral To Memory | 8-bit | Disable | Middle | DMA_SUBPERI4
-USART1_TX | DMA0_CH6 | 0x40004404 | Memory To Peripheral | 8-bit | Disable | Middle | DMA_SUBPERI4
-
-每路详细保存值（与 .gdc 一致，包括未启用选项的预置值）：
-[ADC0 / DMA1_CH4]
-  Circular Mode = Enable
-  Transfer Number = 0
-  Peripheral Address Generation = Fixed Address Mode
-  Memory Address Generation = Incremental Address Mode
-  Transfer Data Size Of Peripheral = 16-bit
-  Transfer Data Size Of Memory = 16-bit
-  Memory 0 Address = 0x00000000
-  Memory 1 Address = 0x00000000
-  Peripheral Address = 0x4001204C
-  Switch Buffer Mode = Disable
-  Memory Buffer Selection = Memory0
-  Multidata Transfer Mode = Disable
-  FIFO Counter Critical Value = 1 Word
-  Peripheral Burst Type = Single
-  Memory Burst Type = Single
-  DMA Request = ADC0
-  Channel = DMA1_CH4
-  Direction = Peripheral To Memory
-  Priority = High
-[ADC2 / DMA1_CH1]
-  Circular Mode = Enable
-  Transfer Number = 0
-  Peripheral Address Generation = Fixed Address Mode
-  Memory Address Generation = Incremental Address Mode
-  Transfer Data Size Of Peripheral = 16-bit
-  Transfer Data Size Of Memory = 16-bit
-  Memory 0 Address = 0x00000000
-  Memory 1 Address = 0x00000000
-  Peripheral Address = 0x4001224C
-  Switch Buffer Mode = Disable
-  Memory Buffer Selection = Memory0
-  Multidata Transfer Mode = Disable
-  FIFO Counter Critical Value = 1 Word
-  Peripheral Burst Type = Single
-  Memory Burst Type = Single
-  DMA Request = ADC2
-  Channel = DMA1_CH1
-  Direction = Peripheral To Memory
-  Priority = High
-[SPI0_RX / DMA1_CH0]
-  Circular Mode = Disable
-  Transfer Number = 0
-  Peripheral Address Generation = Fixed Address Mode
-  Memory Address Generation = Incremental Address Mode
-  Transfer Data Size Of Peripheral = 8-bit
-  Transfer Data Size Of Memory = 8-bit
-  Memory 0 Address = 0x00000000
-  Memory 1 Address = 0x00000000
-  Peripheral Address = 0x4001300C
-  Switch Buffer Mode = Disable
-  Memory Buffer Selection = Memory0
-  Multidata Transfer Mode = Disable
-  FIFO Counter Critical Value = 1 Word
-  Peripheral Burst Type = Single
-  Memory Burst Type = Single
-  DMA Request = SPI0_RX
-  Channel = DMA1_CH0
-  Direction = Peripheral To Memory
-  Priority = Middle
-[SPI0_TX / DMA1_CH3]
-  Circular Mode = Disable
-  Transfer Number = 0
-  Peripheral Address Generation = Fixed Address Mode
-  Memory Address Generation = Incremental Address Mode
-  Transfer Data Size Of Peripheral = 8-bit
-  Transfer Data Size Of Memory = 8-bit
-  Memory 0 Address = 0x00000000
-  Memory 1 Address = 0x00000000
-  Peripheral Address = 0x4001300C
-  Switch Buffer Mode = Disable
-  Memory Buffer Selection = Memory0
-  Multidata Transfer Mode = Disable
-  FIFO Counter Critical Value = 1 Word
-  Peripheral Burst Type = Single
-  Memory Burst Type = Single
-  DMA Request = SPI0_TX
-  Channel = DMA1_CH3
-  Direction = Memory To Peripheral
-  Priority = Middle
-[SPI1_RX / DMA0_CH3]
-  Circular Mode = Disable
-  Transfer Number = 0
-  Peripheral Address Generation = Fixed Address Mode
-  Memory Address Generation = Incremental Address Mode
-  Transfer Data Size Of Peripheral = 8-bit
-  Transfer Data Size Of Memory = 8-bit
-  Memory 0 Address = 0x00000000
-  Memory 1 Address = 0x00000000
-  Peripheral Address = 0x4000380C
-  Switch Buffer Mode = Disable
-  Memory Buffer Selection = Memory0
-  Multidata Transfer Mode = Disable
-  FIFO Counter Critical Value = 1 Word
-  Peripheral Burst Type = Single
-  Memory Burst Type = Single
-  DMA Request = SPI1_RX
-  Channel = DMA0_CH3
-  Direction = Peripheral To Memory
-  Priority = Middle
-[SPI1_TX / DMA0_CH4]
-  Circular Mode = Disable
-  Transfer Number = 0
-  Peripheral Address Generation = Fixed Address Mode
-  Memory Address Generation = Incremental Address Mode
-  Transfer Data Size Of Peripheral = 8-bit
-  Transfer Data Size Of Memory = 8-bit
-  Memory 0 Address = 0x00000000
-  Memory 1 Address = 0x00000000
-  Peripheral Address = 0x4000380C
-  Switch Buffer Mode = Disable
-  Memory Buffer Selection = Memory0
-  Multidata Transfer Mode = Disable
-  FIFO Counter Critical Value = 1 Word
-  Peripheral Burst Type = Single
-  Memory Burst Type = Single
-  DMA Request = SPI1_TX
-  Channel = DMA0_CH4
-  Direction = Memory To Peripheral
-  Priority = Middle
-[SPI2_RX / DMA0_CH0]
-  Circular Mode = Disable
-  Transfer Number = 0
-  Peripheral Address Generation = Fixed Address Mode
-  Memory Address Generation = Incremental Address Mode
-  Transfer Data Size Of Peripheral = 8-bit
-  Transfer Data Size Of Memory = 8-bit
-  Memory 0 Address = 0x00000000
-  Memory 1 Address = 0x00000000
-  Peripheral Address = 0x40003C0C
-  Switch Buffer Mode = Disable
-  Memory Buffer Selection = Memory0
-  Multidata Transfer Mode = Disable
-  FIFO Counter Critical Value = 1 Word
-  Peripheral Burst Type = Single
-  Memory Burst Type = Single
-  DMA Request = SPI2_RX
-  Channel = DMA0_CH0
-  Direction = Peripheral To Memory
-  Priority = Middle
-[SPI2_TX / DMA0_CH7]
-  Circular Mode = Disable
-  Transfer Number = 0
-  Peripheral Address Generation = Fixed Address Mode
-  Memory Address Generation = Incremental Address Mode
-  Transfer Data Size Of Peripheral = 8-bit
-  Transfer Data Size Of Memory = 8-bit
-  Memory 0 Address = 0x00000000
-  Memory 1 Address = 0x00000000
-  Peripheral Address = 0x40003C0C
-  Switch Buffer Mode = Disable
-  Memory Buffer Selection = Memory0
-  Multidata Transfer Mode = Disable
-  FIFO Counter Critical Value = 1 Word
-  Peripheral Burst Type = Single
-  Memory Burst Type = Single
-  DMA Request = SPI2_TX
-  Channel = DMA0_CH7
-  Direction = Memory To Peripheral
-  Priority = Middle
-[USART0_RX / DMA1_CH2]
-  Circular Mode = Disable
-  Transfer Number = 0
-  Peripheral Address Generation = Fixed Address Mode
-  Memory Address Generation = Incremental Address Mode
-  Transfer Data Size Of Peripheral = 8-bit
-  Transfer Data Size Of Memory = 8-bit
-  Memory 0 Address = 0x00000000
-  Memory 1 Address = 0x00000000
-  Peripheral Address = 0x40011004
-  Switch Buffer Mode = Disable
-  Memory Buffer Selection = Memory0
-  Multidata Transfer Mode = Disable
-  FIFO Counter Critical Value = 1 Word
-  Peripheral Burst Type = Single
-  Memory Burst Type = Single
-  DMA Request = USART0_RX
-  Channel = DMA1_CH2
-  Direction = Peripheral To Memory
-  Priority = Middle
-[USART0_TX / DMA1_CH7]
-  Circular Mode = Disable
-  Transfer Number = 0
-  Peripheral Address Generation = Fixed Address Mode
-  Memory Address Generation = Incremental Address Mode
-  Transfer Data Size Of Peripheral = 8-bit
-  Transfer Data Size Of Memory = 8-bit
-  Memory 0 Address = 0x00000000
-  Memory 1 Address = 0x00000000
-  Peripheral Address = 0x40011004
-  Switch Buffer Mode = Disable
-  Memory Buffer Selection = Memory0
-  Multidata Transfer Mode = Disable
-  FIFO Counter Critical Value = 1 Word
-  Peripheral Burst Type = Single
-  Memory Burst Type = Single
-  DMA Request = USART0_TX
-  Channel = DMA1_CH7
-  Direction = Memory To Peripheral
-  Priority = Middle
-[USART1_RX / DMA0_CH5]
-  Circular Mode = Disable
-  Transfer Number = 0
-  Peripheral Address Generation = Fixed Address Mode
-  Memory Address Generation = Incremental Address Mode
-  Transfer Data Size Of Peripheral = 8-bit
-  Transfer Data Size Of Memory = 8-bit
-  Memory 0 Address = 0x00000000
-  Memory 1 Address = 0x00000000
-  Peripheral Address = 0x40004404
-  Switch Buffer Mode = Disable
-  Memory Buffer Selection = Memory0
-  Multidata Transfer Mode = Disable
-  FIFO Counter Critical Value = 1 Word
-  Peripheral Burst Type = Single
-  Memory Burst Type = Single
-  DMA Request = USART1_RX
-  Channel = DMA0_CH5
-  Direction = Peripheral To Memory
-  Priority = Middle
-[USART1_TX / DMA0_CH6]
-  Circular Mode = Disable
-  Transfer Number = 0
-  Peripheral Address Generation = Fixed Address Mode
-  Memory Address Generation = Incremental Address Mode
-  Transfer Data Size Of Peripheral = 8-bit
-  Transfer Data Size Of Memory = 8-bit
-  Memory 0 Address = 0x00000000
-  Memory 1 Address = 0x00000000
-  Peripheral Address = 0x40004404
-  Switch Buffer Mode = Disable
-  Memory Buffer Selection = Memory0
-  Multidata Transfer Mode = Disable
-  FIFO Counter Critical Value = 1 Word
-  Peripheral Burst Type = Single
-  Memory Burst Type = Single
-  DMA Request = USART1_TX
-  Channel = DMA0_CH6
-  Direction = Memory To Peripheral
-  Priority = Middle
+四、系统、外设、中断与DMA摘要
+HXTAL20MHz；PLL /20 ×400 /2；SYSCLK/HCLK200MHz；AHB/1；APB1/APB2各/4=50MHz。
+PLLQ /4=100MHz；ADC PCLK2/2=25MHz；LXTAL引脚保留，尚未启用片内RTC。
+SysTick HCLK/1，1kHz；初始化阶段停止中断tick，PHY启动使用无中断轮询延时。
+GPIO及输出初始电平见下表；PD9统一遵循EB GPIO配置，HIGH禁用外部STWD100，
+不再额外按Debug/Release改变电平，尚未添加喂狗任务。PB0拉低30ms后释放，等待20ms，满足模块复位启动时序。
+ADC0：12bit右对齐，扫描IN3/IN4，2个rank；ADC2：扫描IN0/4/5/6/7/8/9/10/
+12/13/14/15，12个rank；3cycles采样（尚需按模拟源阻抗板测）；软件触发，
+未启用/校准/启动ADC转换；无连续采样、硬件过采样或模拟看门狗。
+CAN0/1：普通模式，50MHz时钟，Prescaler9、SJW1、BS1=3、BS2=2；实际约
+925925.93bit/s，沿用原值，接实际总线前需按对端速率配置；无接收过滤器。
+自动重传/离线恢复/唤醒/时间触发均关闭，CAN1过滤器起始bank14，无CAN DMA。
+I2C0/1：100kHz、7bit、own address0、duty2，开漏上拉；模拟滤波开、数字滤波关，
+SCL拉伸开，ACK初始关，PEC/双地址/广播关；没有事务驱动和从机地址配置。
+SPI0/1/2：全双工主机、8bit、MSB、模式0、软件NSS、/2，SCK25MHz，无CRC/TI。
+USART0/1：115200、8N1、RX/TX开、16倍过采样、3位采样、LSB、无流控/反相。
+所有引脚AF/上下拉/输出档位和原始初始化参数见下表与源码附录。
+NVIC：4位抢占/0位子优先级；ENET=5，新外设/DMA=6，I2C=7，SysTick=15，ECC=0。
+SVC初始0；PendSV初始0，RTOS启动后置15。FromISR API只允许优先级数值>=5。
+新配置的NVIC通路已打开，但ADC/CAN/I2C/SPI/USART及通用DMA中断源仍关闭，
+ISR入口为空，尚未实现业务收发；没有GPIO EXTI。
+12路通用DMA全部在初始化后保持关闭，长度0、内存地址0，等待驱动准备缓冲区。
+ADC DMA16bit/高优先级/循环；SPI和USART DMA8bit/中优先级/单次；固定外设地址，
+内存递增，双缓冲/FIFO多数据关闭，单次burst。通道及全部参数以.gdc附录为准。
+ADC0=DMA1_CH4；ADC2=DMA1_CH1；SPI0_RX/TX=DMA1_CH0/3；SPI1_RX/TX=DMA0_CH3/4；
+SPI2_RX/TX=DMA0_CH0/7；USART0_RX/TX=DMA1_CH2/7；USART1_RX/TX=DMA0_CH5/6。
+DMA0空闲CH1/2，DMA1空闲CH5/6；因固定请求映射冲突，I2C未分配DMA。
+ENET自带DMA独立于以上通道：普通链式描述符，RX/TX各5项，每缓冲1524字节；
+固定32beat，RX:TX仲裁2:1，收发store-and-forward；MAC/DMA由原SDK配置。
+LAN8720扫描PHY地址0/1，ID1=0x0007、ID2掩码0xFFF0匹配0xC0F0；协商结果
+读取寄存器31，每250ms在lwIP定时器内轮询，更新MAC速度/双工和链路状态。
+RMII REF_CLK外部50MHz输入；MDC=HCLK/102约1.961MHz；ENET_IRQn=5。
+未启用片内RTC、TIMER、DAC、USB、SDIO、EXMC、FWDGT/WWDGT；没有新增APP任务。
 
 五、全部已选引脚与 GPIO 参数
 列：引脚 | 功能 | 用户标签 | 模式/上下拉 | 输出类型/速度 | AF | 初始输出
 未选用引脚保持复位状态；引脚速度档位表示驱动能力，不是总线速率。
-ENET 档位按实际 BSP 生效值列出；PD9 在 Release 会由 BSP 改成 LOW。
+ENET 档位按实际 BSP 生效值列出；PD9 在所有构建中均按EB配置保持HIGH。
 PA0 | ADC012_IN0 | MCU_AIN4 | GPIO_MODE_ANALOG/GPIO_PUPD_NONE | - | - | -
 PA1 | ENET_RMII_REF_CLK | - | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_MAX | GPIO_AF_11 | -
-PA2 | ENET_MDIO | - | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_MAX | GPIO_AF_11 | -
+PA2 | ENET_MDIO | - | GPIO_MODE_AF/GPIO_PUPD_PULLUP | GPIO_OTYPE_PP/GPIO_OSPEED_MAX | GPIO_AF_11 | -
 PA3 | ADC012_IN3 | PCB_ID1 | GPIO_MODE_ANALOG/GPIO_PUPD_NONE | - | - | -
 PA4 | ADC01_IN4 | PCB_ID2 | GPIO_MODE_ANALOG/GPIO_PUPD_NONE | - | - | -
 PA5 | GPIO_Input | MCU_FUSE2_DI | GPIO_MODE_INPUT/GPIO_PUPD_NONE | - | - | -
@@ -456,150 +193,1278 @@ PH0 | OSCIN | - | 专用/调试功能/- | - | - | -
 PH1 | OSCOUT | - | 专用/调试功能/- | - | - | -
 
 GPIO 特殊状态：PB0 LAN8720 reset 初始 LOW，BSP 拉低30 ms后拉高，再等待20 ms。
-PD9 外部 STWD100 /EN：Debug HIGH 禁用；Release LOW 启用；当前没有喂狗任务。
+PD9 外部 STWD100 /EN：所有构建均按EB配置HIGH禁用；当前没有喂狗任务。
 其余输出电平保持生成器原配置，未新增 GPIO 外部中断。
 
-六、NVIC 全部已配置中断
-说明：下表为 .gdc 中 Enabled=TRUE 的通路；中断源是否工作见第一节。
-SVC 与 PendSV 在 msd_system_init 的初始优先级均为0；FreeRTOS 启动会将
-PendSV 设置为最低优先级15，SVC按 RTOS 端口处理。核心异常无业务 ISR。
-调用 FreeRTOS FromISR API 的中断优先级数值必须 >=5；ENET=5，
-新配置通用外设与DMA=6，I2C=7；高优先级0的 ECC 不调用 RTOS API。
 
-DMA1 Channel4 Global Interrupt | 抢占=6 | 子优先级=0
-DMA1 Channel1 Global Interrupt | 抢占=6 | 子优先级=0
-DMA1 Channel0 Global Interrupt | 抢占=6 | 子优先级=0
-DMA1 Channel3 Global Interrupt | 抢占=6 | 子优先级=0
-DMA0 Channel3 Global Interrupt | 抢占=6 | 子优先级=0
-DMA0 Channel4 Global Interrupt | 抢占=6 | 子优先级=0
-DMA0 Channel0 Global Interrupt | 抢占=6 | 子优先级=0
-DMA0 Channel7 Global Interrupt | 抢占=6 | 子优先级=0
-DMA1 Channel2 Global Interrupt | 抢占=6 | 子优先级=0
-DMA1 Channel7 Global Interrupt | 抢占=6 | 子优先级=0
-DMA0 Channel5 Global Interrupt | 抢占=6 | 子优先级=0
-DMA0 Channel6 Global Interrupt | 抢占=6 | 子优先级=0
-USART0 Global Interrupt | 抢占=6 | 子优先级=0
-USART1 Global Interrupt | 抢占=6 | 子优先级=0
-SPI0 Global Interrupt | 抢占=6 | 子优先级=0
-SPI1 Global Interrupt | 抢占=6 | 子优先级=0
-SPI2 Global Interrupt | 抢占=6 | 子优先级=0
-ADC Global Interrupt | 抢占=6 | 子优先级=0
-CAN0 Tx Interrupt | 抢占=6 | 子优先级=0
-CAN0 Rx0 Interrupt | 抢占=6 | 子优先级=0
-CAN0 Rx1 Interrupt | 抢占=6 | 子优先级=0
-CAN0 EWMC Interrupt | 抢占=6 | 子优先级=0
-CAN1 Tx Interrupt | 抢占=6 | 子优先级=0
-CAN1 Rx0 Interrupt | 抢占=6 | 子优先级=0
-CAN1 Rx1 Interrupt | 抢占=6 | 子优先级=0
-CAN1 EWMC Interrupt | 抢占=6 | 子优先级=0
-I2C0 Event Interrupt | 抢占=7 | 子优先级=0
-I2C0 Error Interrupt | 抢占=7 | 子优先级=0
-I2C1 Event Interrupt | 抢占=7 | 子优先级=0
-I2C1 Error Interrupt | 抢占=7 | 子优先级=0
-Non Maskable Interrupt | 抢占=0 | 子优先级=0
-Hardfault Interrupt | 抢占=0 | 子优先级=0
-System Service Call Via SWI Instruction | 抢占=0 | 子优先级=0
-Pendable Request For System Service | 抢占=0 | 子优先级=0
-System Tick Timer | 抢占=15 | 子优先级=0
-Ethernet Global Interrupt | 抢占=5 | 子优先级=0
-SYSCFG SRAM ECC Error Interrupt | 抢占=0 | 子优先级=0
+六、当前.gdc全部保存配置
+FileVersion=1
+MCUPartNo=GD32F527ZMT7
+FwlibType=Standard
 
-七、ENET/LAN8720 实际运行配置
-RMII：PA1 REF_CLK(外部50 MHz输入)，PA2 MDIO，PC1 MDC，PA7 CRS_DV，
-      PC4 RXD0、PC5 RXD1、PG11 TX_EN、PG13 TXD0、PG14 TXD1；AF11。
-PB0 为模块复位输出。MDC 在 HCLK=200 MHz 时 /102，约1.961 MHz。
-LAN8720 地址扫描0和1；ID1=0x0007；ID2按0xFFF0掩码匹配0xC0F0。
-开启自动协商；每250 ms轮询链路，读取协商出的10/100M及半/全双工。
-MAC 初始10M半双工，链路建立后根据 PHY 协商结果更新并启用收发。
-ENET DMA：普通描述符链式，RX/TX各5项，每缓冲区1524字节；32 beat，
-固定 burst，地址对齐，RX:TX仲裁2:1，收发 store-and-forward。
-校验和由 lwIP 软件生成/校验；没有启用硬件校验和卸载。
-ENET_IRQn=5；创建RX信号量和接收任务、建立描述符后才打开 RIE/NIE。
-ENET ISR 发信号量并清除 RS/NI，唤醒接收任务；使用 RTOS FromISR API。
-ENET 使用自带 DMA，不消耗 DMA0/1 的任何通道。
-注意：生成器后面的通用 ENET 初始化段在现有 user code 适配返回后不会执行。
-运行中以 src/bsp/bsp_enet.c 与 bsp_ethernetif.c 为准，不能把 SDK 默认
-PHY_TYPE=DP83848/PHY_ADDRESS=1 当成当前插件配置。
+[<PeriandPinContent>]
+PINOUT.PERIPHERAL.NODE.SPI2.Mode=Full-Duplex Master
+PINOUT.PERIPHERAL.NODE.SPI0.Mode=Full-Duplex Master
+PINOUT.PERIPHERAL.NODE.SPI1.Mode=Full-Duplex Master
+PINOUT.PERIPHERAL.NODE.RCU.High Speed Crystal Oscillator (HXTAL)=Crystal/Ceramic Resonator
+PINOUT.PERIPHERAL.NODE.RCU.Low Speed Crystal Oscillator (LXTAL)=Crystal/Ceramic Resonator
+PINOUT.PERIPHERAL.NODE.SYS.Systick Clock Source=Source From HCLK
+PINOUT.PERIPHERAL.NODE.ADC2.IN6=true
+PINOUT.PERIPHERAL.NODE.ADC2.IN5=true
+PINOUT.PERIPHERAL.NODE.ADC2.IN8=true
+PINOUT.PERIPHERAL.NODE.ADC2.IN7=true
+PINOUT.PERIPHERAL.NODE.ADC2.IN12=true
+PINOUT.PERIPHERAL.NODE.ADC2.IN9=true
+PINOUT.PERIPHERAL.NODE.ADC2.IN13=true
+PINOUT.PERIPHERAL.NODE.ADC2.IN10=true
+PINOUT.PERIPHERAL.NODE.ADC2.IN14=true
+PINOUT.PERIPHERAL.NODE.ADC2.IN0=true
+PINOUT.PERIPHERAL.NODE.ADC2.IN15=true
+PINOUT.PERIPHERAL.NODE.ADC2.IN4=true
+PINOUT.PERIPHERAL.NODE.ADC0.IN4=true
+PINOUT.PERIPHERAL.NODE.ADC0.IN3=true
+PINOUT.PERIPHERAL.NODE.USART1.Mode=Asynchronous
+PINOUT.PERIPHERAL.NODE.FREERTOS.FREERTOS Enable=true
+PINOUT.PERIPHERAL.NODE.LWIP.LWIP Enable=true
+PINOUT.PERIPHERAL.NODE.I2C1.Mode=I2C
+PINOUT.PERIPHERAL.NODE.I2C0.Mode=I2C
+PINOUT.PERIPHERAL.NODE.USART0.Mode=Asynchronous
+PINOUT.PERIPHERAL.NODE.ENET.Mode=RMII
+PINOUT.PERIPHERAL.NODE.CAN1.CAN Enable=true
+PINOUT.PERIPHERAL.NODE.CAN0.CAN Enable=true
 
-八、FreeRTOS 与 lwIP
-FreeRTOS 11.1.0，抢占式，动态分配；tick=1000 Hz；任务优先级数=8。
-最小栈=130个32位字；RTOS heap实际=12 KiB (app_freertos_config.h覆盖)。
-软件定时器开，定时器任务优先级2/栈128字/队列长度10。
-默认任务优先级1、栈260字；DHCP任务优先级4、栈260字，
-在投递启动请求后删除自身；默认任务在启动lwIP/DHCP后删除自身。
-lwIP tcpip任务优先级6；TCPIP_THREAD_STACKSIZE实际2048字节，经port换算。
-ENET输入任务优先级5，栈350字。没有新增 ADC/CAN/I2C/SPI/USART 任务。
-lwIP 2.2.1，NO_SYS=0，SYS_LIGHTWEIGHT_PROT实际=1；MEM_SIZE=15360字节。
-启用DHCP、ARP、ICMP、TCP、UDP；DNS、socket、netconn均关闭。
-TCP MSS1460，发送缓冲2920，接收窗口2920，发送队列12；PBUF池10项，
-每项1500字节；TCPIP邮箱5；中间件完整预置项见附录。
-静态回退地址：172.30.1.154；掩码255.255.0.0；网关10.50.3.1。
-MAC：00:00:00:00:00:00。这些是现有 app_net_config.h 参数，本次未改。
-当前回退网关不在静态IP子网内，MAC也尚非有效独立地址，正式组网需配置。
-生成的 LWIP/Inc/main.h 还有10.50.3.210/24的默认值；当前个人网络实现
-使用 app_net_config.h，所以运行时以本节的172.30.1.154/16为准。
+PIN.PE2.Signal=GPIO_Output
+PIN.PE2.Type=MANUAL
+PIN.PE2.Peri=GPIO
+PIN.PE3.Signal=GPIO_Output
+PIN.PE3.Type=MANUAL
+PIN.PE3.Peri=GPIO
+PIN.PE4.Signal=GPIO_Output
+PIN.PE4.Type=MANUAL
+PIN.PE4.Peri=GPIO
+PIN.PE5.Signal=GPIO_Output
+PIN.PE5.Type=MANUAL
+PIN.PE5.Peri=GPIO
+PIN.PE6.Signal=GPIO_Output
+PIN.PE6.Type=MANUAL
+PIN.PE6.Peri=GPIO
+PIN.PC13.Signal=GPIO_Output
+PIN.PC13.Type=MANUAL
+PIN.PC13.Peri=GPIO
+PIN.PC14.Signal=OSC32IN
+PIN.PC14.Type=AUTOMATIC
+PIN.PC14.Peri=RCU
+PIN.PC15.Signal=OSC32OUT
+PIN.PC15.Type=AUTOMATIC
+PIN.PC15.Peri=RCU
+PIN.PF0.Signal=I2C1_SDA
+PIN.PF0.Type=MANUAL_AUTO
+PIN.PF0.Peri=I2C1
+PIN.PF1.Signal=I2C1_SCL
+PIN.PF1.Type=MANUAL_AUTO
+PIN.PF1.Peri=I2C1
+PIN.PF2.Signal=GPIO_Input
+PIN.PF2.Type=MANUAL
+PIN.PF2.Peri=GPIO
+PIN.PF3.Signal=ADC2_IN9
+PIN.PF3.Type=MANUAL_AUTO
+PIN.PF3.Peri=ADC2
+PIN.PF4.Signal=ADC2_IN14
+PIN.PF4.Type=MANUAL_AUTO
+PIN.PF4.Peri=ADC2
+PIN.PF5.Signal=ADC2_IN15
+PIN.PF5.Type=MANUAL_AUTO
+PIN.PF5.Peri=ADC2
+PIN.PF6.Signal=ADC2_IN4
+PIN.PF6.Type=MANUAL_AUTO
+PIN.PF6.Peri=ADC2
+PIN.PF7.Signal=ADC2_IN5
+PIN.PF7.Type=MANUAL_AUTO
+PIN.PF7.Peri=ADC2
+PIN.PF8.Signal=ADC2_IN6
+PIN.PF8.Type=MANUAL_AUTO
+PIN.PF8.Peri=ADC2
+PIN.PF9.Signal=ADC2_IN7
+PIN.PF9.Type=MANUAL_AUTO
+PIN.PF9.Peri=ADC2
+PIN.PF10.Signal=ADC2_IN8
+PIN.PF10.Type=MANUAL_AUTO
+PIN.PF10.Peri=ADC2
+PIN.PH0.Signal=OSCIN
+PIN.PH0.Type=AUTOMATIC
+PIN.PH0.Peri=RCU
+PIN.PH1.Signal=OSCOUT
+PIN.PH1.Type=AUTOMATIC
+PIN.PH1.Peri=RCU
+PIN.PC0.Signal=ADC012_IN10
+PIN.PC0.Type=MANUAL_AUTO
+PIN.PC0.Peri=ADC2
+PIN.PC1.Signal=ENET_MDC
+PIN.PC1.Type=MANUAL_AUTO
+PIN.PC1.Peri=ENET
+PIN.PC2.Signal=ADC012_IN12
+PIN.PC2.Type=MANUAL_AUTO
+PIN.PC2.Peri=ADC2
+PIN.PC3.Signal=ADC012_IN13
+PIN.PC3.Type=MANUAL_AUTO
+PIN.PC3.Peri=ADC2
+PIN.PA0.Signal=ADC012_IN0
+PIN.PA0.Type=MANUAL_AUTO
+PIN.PA0.Peri=ADC2
+PIN.PA1.Signal=ENET_RMII_REF_CLK
+PIN.PA1.Type=MANUAL_AUTO
+PIN.PA1.Peri=ENET
+PIN.PA2.Signal=ENET_MDIO
+PIN.PA2.Type=MANUAL_AUTO
+PIN.PA2.Peri=ENET
+PIN.PA3.Signal=ADC012_IN3
+PIN.PA3.Type=AUTOMATIC
+PIN.PA3.Peri=ADC0
+PIN.PA4.Signal=ADC01_IN4
+PIN.PA4.Type=MANUAL_AUTO
+PIN.PA4.Peri=ADC0
+PIN.PA5.Signal=GPIO_Input
+PIN.PA5.Type=MANUAL
+PIN.PA5.Peri=GPIO
+PIN.PA6.Signal=GPIO_Input
+PIN.PA6.Type=MANUAL
+PIN.PA6.Peri=GPIO
+PIN.PA7.Signal=ENET_RMII_CRS_DV
+PIN.PA7.Type=MANUAL_AUTO
+PIN.PA7.Peri=ENET
+PIN.PC4.Signal=ENET_RMII_RXD0
+PIN.PC4.Type=MANUAL_AUTO
+PIN.PC4.Peri=ENET
+PIN.PC5.Signal=ENET_RMII_RXD1
+PIN.PC5.Type=MANUAL_AUTO
+PIN.PC5.Peri=ENET
+PIN.PB0.Signal=GPIO_Output
+PIN.PB0.Type=MANUAL
+PIN.PB0.Peri=GPIO
+PIN.PB1.Signal=GPIO_Input
+PIN.PB1.Type=MANUAL
+PIN.PB1.Peri=GPIO
+PIN.PB2.Signal=GPIO_Input
+PIN.PB2.Type=MANUAL
+PIN.PB2.Peri=GPIO
+PIN.PF11.Signal=GPIO_Input
+PIN.PF11.Type=MANUAL
+PIN.PF11.Peri=GPIO
+PIN.PF12.Signal=GPIO_Input
+PIN.PF12.Type=MANUAL
+PIN.PF12.Peri=GPIO
+PIN.PF13.Signal=GPIO_Input
+PIN.PF13.Type=MANUAL
+PIN.PF13.Peri=GPIO
+PIN.PF14.Signal=GPIO_Input
+PIN.PF14.Type=MANUAL
+PIN.PF14.Peri=GPIO
+PIN.PF15.Signal=GPIO_Input
+PIN.PF15.Type=MANUAL
+PIN.PF15.Peri=GPIO
+PIN.PG0.Signal=GPIO_Output
+PIN.PG0.Type=MANUAL
+PIN.PG0.Peri=GPIO
+PIN.PG1.Signal=GPIO_Output
+PIN.PG1.Type=MANUAL
+PIN.PG1.Peri=GPIO
+PIN.PE7.Signal=GPIO_Output
+PIN.PE7.Type=MANUAL
+PIN.PE7.Peri=GPIO
+PIN.PE8.Signal=GPIO_Output
+PIN.PE8.Type=MANUAL
+PIN.PE8.Peri=GPIO
+PIN.PE9.Signal=GPIO_Input
+PIN.PE9.Type=MANUAL
+PIN.PE9.Peri=GPIO
+PIN.PE10.Signal=GPIO_Output
+PIN.PE10.Type=MANUAL
+PIN.PE10.Peri=GPIO
+PIN.PE11.Signal=GPIO_Output
+PIN.PE11.Type=MANUAL
+PIN.PE11.Peri=GPIO
+PIN.PE12.Signal=GPIO_Input
+PIN.PE12.Type=MANUAL
+PIN.PE12.Peri=GPIO
+PIN.PE13.Signal=GPIO_Output
+PIN.PE13.Type=MANUAL
+PIN.PE13.Peri=GPIO
+PIN.PE14.Signal=GPIO_Input
+PIN.PE14.Type=MANUAL
+PIN.PE14.Peri=GPIO
+PIN.PE15.Signal=GPIO_Output
+PIN.PE15.Type=MANUAL
+PIN.PE15.Peri=GPIO
+PIN.PB10.Signal=SPI1_SCK
+PIN.PB10.Type=MANUAL_AUTO
+PIN.PB10.Peri=SPI1
+PIN.PB11.Signal=GPIO_Output
+PIN.PB11.Type=MANUAL
+PIN.PB11.Peri=GPIO
+PIN.PB12.Signal=CAN1_RX
+PIN.PB12.Type=MANUAL_AUTO
+PIN.PB12.Peri=CAN1
+PIN.PB13.Signal=CAN1_TX
+PIN.PB13.Type=MANUAL_AUTO
+PIN.PB13.Peri=CAN1
+PIN.PB14.Signal=SPI1_MISO
+PIN.PB14.Type=MANUAL_AUTO
+PIN.PB14.Peri=SPI1
+PIN.PB15.Signal=SPI1_MOSI
+PIN.PB15.Type=MANUAL_AUTO
+PIN.PB15.Peri=SPI1
+PIN.PD8.Signal=GPIO_Output
+PIN.PD8.Type=MANUAL
+PIN.PD8.Peri=GPIO
+PIN.PD9.Signal=GPIO_Output
+PIN.PD9.Type=MANUAL
+PIN.PD9.Peri=GPIO
+PIN.PD10.Signal=GPIO_Output
+PIN.PD10.Type=MANUAL
+PIN.PD10.Peri=GPIO
+PIN.PD11.Signal=GPIO_Output
+PIN.PD11.Type=MANUAL
+PIN.PD11.Peri=GPIO
+PIN.PD12.Signal=GPIO_Output
+PIN.PD12.Type=MANUAL
+PIN.PD12.Peri=GPIO
+PIN.PD13.Signal=GPIO_Input
+PIN.PD13.Type=MANUAL
+PIN.PD13.Peri=GPIO
+PIN.PD14.Signal=GPIO_Output
+PIN.PD14.Type=MANUAL
+PIN.PD14.Peri=GPIO
+PIN.PD15.Signal=GPIO_Output
+PIN.PD15.Type=MANUAL
+PIN.PD15.Peri=GPIO
+PIN.PG2.Signal=GPIO_Input
+PIN.PG2.Type=MANUAL
+PIN.PG2.Peri=GPIO
+PIN.PG3.Signal=GPIO_Output
+PIN.PG3.Type=MANUAL
+PIN.PG3.Peri=GPIO
+PIN.PG4.Signal=GPIO_Output
+PIN.PG4.Type=MANUAL
+PIN.PG4.Peri=GPIO
+PIN.PG5.Signal=GPIO_Output
+PIN.PG5.Type=MANUAL
+PIN.PG5.Peri=GPIO
+PIN.PG6.Signal=GPIO_Output
+PIN.PG6.Type=MANUAL
+PIN.PG6.Peri=GPIO
+PIN.PG7.Signal=GPIO_Output
+PIN.PG7.Type=MANUAL
+PIN.PG7.Peri=GPIO
+PIN.PG8.Signal=GPIO_Output
+PIN.PG8.Type=MANUAL
+PIN.PG8.Peri=GPIO
+PIN.PA9.Signal=GPIO_Output
+PIN.PA9.Type=MANUAL
+PIN.PA9.Peri=GPIO
+PIN.PA10.Signal=GPIO_Output
+PIN.PA10.Type=MANUAL
+PIN.PA10.Peri=GPIO
+PIN.PA11.Signal=CAN0_RX
+PIN.PA11.Type=MANUAL_AUTO
+PIN.PA11.Peri=CAN0
+PIN.PA12.Signal=CAN0_TX
+PIN.PA12.Type=MANUAL_AUTO
+PIN.PA12.Peri=CAN0
+PIN.PA13.Signal=SWDIO
+PIN.PA13.Type=MANUAL_AUTO
+PIN.PA13.Peri=SYS
+PIN.PA14.Signal=SWCLK
+PIN.PA14.Type=MANUAL_AUTO
+PIN.PA14.Peri=SYS
+PIN.PC10.Signal=SPI2_SCK
+PIN.PC10.Type=MANUAL_AUTO
+PIN.PC10.Peri=SPI2
+PIN.PC11.Signal=SPI2_MISO
+PIN.PC11.Type=MANUAL_AUTO
+PIN.PC11.Peri=SPI2
+PIN.PC12.Signal=SPI2_MOSI
+PIN.PC12.Type=MANUAL_AUTO
+PIN.PC12.Peri=SPI2
+PIN.PD0.Signal=GPIO_Input
+PIN.PD0.Type=MANUAL
+PIN.PD0.Peri=GPIO
+PIN.PD1.Signal=GPIO_Input
+PIN.PD1.Type=MANUAL
+PIN.PD1.Peri=GPIO
+PIN.PD2.Signal=GPIO_Input
+PIN.PD2.Type=MANUAL
+PIN.PD2.Peri=GPIO
+PIN.PD3.Signal=GPIO_Input
+PIN.PD3.Type=MANUAL
+PIN.PD3.Peri=GPIO
+PIN.PD4.Signal=GPIO_Input
+PIN.PD4.Type=MANUAL
+PIN.PD4.Peri=GPIO
+PIN.PD5.Signal=USART1_TX
+PIN.PD5.Type=MANUAL_AUTO
+PIN.PD5.Peri=USART1
+PIN.PD6.Signal=USART1_RX
+PIN.PD6.Type=MANUAL_AUTO
+PIN.PD6.Peri=USART1
+PIN.PD7.Signal=GPIO_Output
+PIN.PD7.Type=MANUAL
+PIN.PD7.Peri=GPIO
+PIN.PG9.Signal=GPIO_Input
+PIN.PG9.Type=MANUAL
+PIN.PG9.Peri=GPIO
+PIN.PG10.Signal=GPIO_Output
+PIN.PG10.Type=MANUAL
+PIN.PG10.Peri=GPIO
+PIN.PG11.Signal=ENET_RMII_TX_EN
+PIN.PG11.Type=MANUAL_AUTO
+PIN.PG11.Peri=ENET
+PIN.PG12.Signal=GPIO_Output
+PIN.PG12.Type=MANUAL
+PIN.PG12.Peri=GPIO
+PIN.PG13.Signal=ENET_RMII_TXD0
+PIN.PG13.Type=MANUAL_AUTO
+PIN.PG13.Peri=ENET
+PIN.PG14.Signal=ENET_RMII_TXD1
+PIN.PG14.Type=MANUAL_AUTO
+PIN.PG14.Peri=ENET
+PIN.PG15.Signal=GPIO_Output
+PIN.PG15.Type=MANUAL
+PIN.PG15.Peri=GPIO
+PIN.PB3.Signal=SPI0_SCK
+PIN.PB3.Type=MANUAL_AUTO
+PIN.PB3.Peri=SPI0
+PIN.PB4.Signal=SPI0_MISO
+PIN.PB4.Type=MANUAL_AUTO
+PIN.PB4.Peri=SPI0
+PIN.PB5.Signal=SPI0_MOSI
+PIN.PB5.Type=MANUAL_AUTO
+PIN.PB5.Peri=SPI0
+PIN.PB6.Signal=USART0_TX
+PIN.PB6.Type=MANUAL_AUTO
+PIN.PB6.Peri=USART0
+PIN.PB7.Signal=USART0_RX
+PIN.PB7.Type=MANUAL_AUTO
+PIN.PB7.Peri=USART0
+PIN.PB8.Signal=I2C0_SCL
+PIN.PB8.Type=MANUAL_AUTO
+PIN.PB8.Peri=I2C0
+PIN.PB9.Signal=I2C0_SDA
+PIN.PB9.Type=MANUAL_AUTO
+PIN.PB9.Peri=I2C0
+PIN.PE0.Signal=GPIO_Output
+PIN.PE0.Type=MANUAL
+PIN.PE0.Peri=GPIO
 
-九、无头使用、验证与边界
-命令（从工程目录执行）：
-  powershell -ExecutionPolicy Bypass -File .	ools\eb-headless.ps1
-仅生成：增加 -Action Generate；仅构建：增加 -Action Build。
-可指定 -EbHome 与 -Project；默认构建 GD ARM MCU Debug。
-每次使用独立临时 Eclipse workspace，不打开工作台、不修改 EB 安装目录。
-EB 原版提供 headless build；本工程的 Java 桥接调用其原生 .gdc 读取和
-代码生成器，绑定无窗口时钟控件，并加载 DMA 枚举定义。
-脚本首次下载 Eclipse ECJ 3.33.0 编译器并校验固定 SHA256，随后使用缓存。
-这是针对 EB 1.5.11 内部接口的适配，升级 EB 后需要复核。
-2026-11-30 验证：EB原生生成返回 GENERATE_SUCESS；Debug clean build
-完成，0 errors / 0 warnings；生成 ELF/BIN/HEX，BIN=87768字节。
-重复无头生成验证：main/init/it/对应头文件逐字节一致；src/app、src/bsp
-及原有 user code 区域全部保留；12路DMA映射通过EB资源表逐项校验。
-本次没有烧录或实机测试；之前可以 ping 通是用户反馈，本次修改后需复测。
-新增空ISR尚未实现业务收发；不能仅因 NVIC/DMA 已配置就视作驱动已完成。
+[<ClockContent>]
+RCU.HXTAL=20@2E@0
+RCU.SCS=SCS_10
+RCU.PLLQ=/4
+RCU.PLLP=/2
+RCU.PLLPSC=/20
+RCU.APB1 Prescaler=/4
+RCU.PLLN=*400
+RCU.PLLSEL=PLLSEL_1
+RCU.AHB Prescaler=/1
+RCU.APB2 Prescaler=/4
 
-附录A：生成器当前初始化调用明细（含默认寄存器预置值）
-这里完整列出 init 函数，便于核对摘要没有展开的选项；不列 deinit。
-ENET 通用 init 段不可达，实际初始化见附录B。
+[<PeriConfigContent>]
+GENERALCONGIG.LWIPChecksumConfiguration.LWIP_LWIPEnable_TRUELWIPChecksumConfiguration##ChecksumBySoftwareForInputTCPPackets=Enable
+GENERALCONGIG.LWIPChecksumConfiguration.LWIP_LWIPEnable_TRUELWIPChecksumConfiguration##ChecksumBySoftwareForInputUDPPackets=Enable
+GENERALCONGIG.LWIPChecksumConfiguration.LWIP_LWIPEnable_TRUELWIPChecksumConfiguration##ChecksumBySoftwareForInputIPPackets=Enable
+GENERALCONGIG.LWIPChecksumConfiguration.LWIP_LWIPEnable_TRUELWIPChecksumConfiguration##ChecksumBySoftwareForOutputICMPPackets=Enable
+GENERALCONGIG.LWIPChecksumConfiguration.LWIP_LWIPEnable_TRUELWIPChecksumConfiguration##ChecksumBySoftwareForOutputTCPPackets=Enable
+GENERALCONGIG.LWIPChecksumConfiguration.LWIP_LWIPEnable_TRUELWIPChecksumConfiguration##ChecksumBySoftwareForOutputUDPPackets=Enable
+GENERALCONGIG.LWIPChecksumConfiguration.LWIP_LWIPEnable_TRUELWIPChecksumConfiguration##ChecksumBySoftwareForOutputIPPackets=Enable
+GENERALCONGIG.LWIPFREERTOSThreadFunctionConfiguration.LWIP_LWIPEnable_TRUEFREERTOSThreadFunction##TCPIPThreadStackSize(words)=2048
+GENERALCONGIG.FREERTOSKernalFunctionConfiguration.FREERTOS_FREERTOSEnable_TRUEMemoryConfiguration##TOTAL_HEAP_SIZE=12288
+GENERALCONGIG.LWIPOptionFunctionConfiguration.LWIP_LWIPEnable_TRUELWIPIPAddressConfiguration##GatewayAddress=10:50:3:1
+GENERALCONGIG.LWIPOptionFunctionConfiguration.LWIP_LWIPEnable_TRUELWIPIPAddressConfiguration##NetmaskAddress=255:255:0:0
+GENERALCONGIG.LWIPOptionFunctionConfiguration.LWIP_LWIPEnable_TRUELWIPIPAddressConfiguration##IPAddress=172:30:1:154
+GENERALCONGIG.LWIPOptionFunctionConfiguration.LWIP_LWIPEnable_TRUETCPIPCoreLockingConfiguration##TCPIPCoreLocking=Enable
+GENERALCONGIG.LWIPChecksumConfiguration.LWIP_LWIPEnable_TRUELWIPChecksumConfiguration##ChecksumByHardware=Disable
+GENERALCONGIG.SPI2.ClockParameters##BaudRate=25000.00000
+GENERALCONGIG.SPI0.ClockParameters##BaudRate=25000.00000
+GENERALCONGIG.SPI1.ClockParameters##BaudRate=25000.00000
+GENERALCONGIG.ADC2.RoutineSequenceSettings##Rank2##Channel=Channel5
+GENERALCONGIG.ADC2.RoutineSequenceSettings##RoutineSequenceLength=12
+GENERALCONGIG.ADC2.RoutineSequenceSettings##Rank8##Channel=Channel12
+GENERALCONGIG.ADC2.RoutineSequenceSettings##Rank6##Channel=Channel9
+GENERALCONGIG.ADC2.RoutineSequenceSettings##Rank3##Channel=Channel6
+GENERALCONGIG.ADC2.RoutineSequenceSettings##Rank7##Channel=Channel10
+GENERALCONGIG.ADC2.RoutineSequenceSettings##Rank1##Channel=Channel4
+GENERALCONGIG.ADC2.RoutineSequenceSettings##ScanMode=Enable
+GENERALCONGIG.ADC2.RoutineSequenceSettings##RoutineSequenceConversions=Enable
+GENERALCONGIG.ADC2.RoutineSequenceSettings##Rank4##Channel=Channel7
+GENERALCONGIG.ADC2.RoutineSequenceSettings##Rank11##Channel=Channel15
+GENERALCONGIG.ADC2.RoutineSequenceSettings##Rank9##Channel=Channel13
+GENERALCONGIG.ADC2.RoutineSequenceSettings##Rank10##Channel=Channel14
+GENERALCONGIG.ADC2.RoutineSequenceSettings##Rank5##Channel=Channel8
+GENERALCONGIG.ADC0.RoutineSequenceSettings##Rank1##Channel=Channel4
+GENERALCONGIG.ADC0.RoutineSequenceSettings##ScanMode=Enable
+GENERALCONGIG.ADC0.RoutineSequenceSettings##RoutineSequenceLength=2
+GENERALCONGIG.ADC0.RoutineSequenceSettings##RoutineSequenceConversions=Enable
+GENERALCONGIG.ADC0.RoutineSequenceSettings##Rank0##Channel=Channel3
+GENERALCONGIG.LWIPOptionFunctionConfiguration.LWIP_LWIPEnable_TRUELWIPOptionFunctionConfiguration##LWIPDHCP=Disable
+GENERALCONGIG.LWIPInformation.LWIP_LWIPEnable_TRUELWIPInformation##LWIPDependencyFreeRTOS=Enable
 
+[<DMAConfigContent>]
+DMA.ADC0.DMA1_CH4.ADC0.DMA Request=ADC0
+DMA.ADC0.DMA1_CH4.ADC0.Memory Address Generation=Incremental Address Mode
+DMA.ADC0.DMA1_CH4.ADC0.Transfer Data Size Of Memory=16-bit
+DMA.ADC0.DMA1_CH4.ADC0.Memory 1 Address=0x00000000
+DMA.ADC0.DMA1_CH4.ADC0.Priority=High
+DMA.ADC0.DMA1_CH4.ADC0.Channel=DMA1_CH4
+DMA.ADC0.DMA1_CH4.ADC0.Switch Buffer Mode=Disable
+DMA.ADC0.DMA1_CH4.ADC0.Peripheral Burst Type=Single
+DMA.ADC0.DMA1_CH4.ADC0.Transfer Data Size Of Peripheral=16-bit
+DMA.ADC0.DMA1_CH4.ADC0.Direction=Peripheral To Memory
+DMA.ADC0.DMA1_CH4.ADC0.Memory Buffer Selection=Memory0
+DMA.ADC0.DMA1_CH4.ADC0.Peripheral Address=0x4001204C
+DMA.ADC0.DMA1_CH4.ADC0.Transfer Number=0
+DMA.ADC0.DMA1_CH4.ADC0.Memory 0 Address=0x00000000
+DMA.ADC0.DMA1_CH4.ADC0.Multidata Transfer Mode=Disable
+DMA.ADC0.DMA1_CH4.ADC0.Circular Mode=Enable
+DMA.ADC0.DMA1_CH4.ADC0.Peripheral Address Generation=Fixed Address Mode
+DMA.ADC0.DMA1_CH4.ADC0.FIFO Counter Critical Value=1 Word
+DMA.ADC0.DMA1_CH4.ADC0.Memory Burst Type=Single
+DMA.ADC2.DMA1_CH1.ADC2.DMA Request=ADC2
+DMA.ADC2.DMA1_CH1.ADC2.Memory Address Generation=Incremental Address Mode
+DMA.ADC2.DMA1_CH1.ADC2.Transfer Data Size Of Memory=16-bit
+DMA.ADC2.DMA1_CH1.ADC2.Memory 1 Address=0x00000000
+DMA.ADC2.DMA1_CH1.ADC2.Priority=High
+DMA.ADC2.DMA1_CH1.ADC2.Channel=DMA1_CH1
+DMA.ADC2.DMA1_CH1.ADC2.Switch Buffer Mode=Disable
+DMA.ADC2.DMA1_CH1.ADC2.Peripheral Burst Type=Single
+DMA.ADC2.DMA1_CH1.ADC2.Transfer Data Size Of Peripheral=16-bit
+DMA.ADC2.DMA1_CH1.ADC2.Direction=Peripheral To Memory
+DMA.ADC2.DMA1_CH1.ADC2.Memory Buffer Selection=Memory0
+DMA.ADC2.DMA1_CH1.ADC2.Peripheral Address=0x4001224C
+DMA.ADC2.DMA1_CH1.ADC2.Transfer Number=0
+DMA.ADC2.DMA1_CH1.ADC2.Memory 0 Address=0x00000000
+DMA.ADC2.DMA1_CH1.ADC2.Multidata Transfer Mode=Disable
+DMA.ADC2.DMA1_CH1.ADC2.Circular Mode=Enable
+DMA.ADC2.DMA1_CH1.ADC2.Peripheral Address Generation=Fixed Address Mode
+DMA.ADC2.DMA1_CH1.ADC2.FIFO Counter Critical Value=1 Word
+DMA.ADC2.DMA1_CH1.ADC2.Memory Burst Type=Single
+DMA.SPI0.DMA1_CH0.SPI0_RX.DMA Request=SPI0_RX
+DMA.SPI0.DMA1_CH0.SPI0_RX.Memory Address Generation=Incremental Address Mode
+DMA.SPI0.DMA1_CH0.SPI0_RX.Transfer Data Size Of Memory=8-bit
+DMA.SPI0.DMA1_CH0.SPI0_RX.Memory 1 Address=0x00000000
+DMA.SPI0.DMA1_CH0.SPI0_RX.Priority=Middle
+DMA.SPI0.DMA1_CH0.SPI0_RX.Channel=DMA1_CH0
+DMA.SPI0.DMA1_CH0.SPI0_RX.Switch Buffer Mode=Disable
+DMA.SPI0.DMA1_CH0.SPI0_RX.Peripheral Burst Type=Single
+DMA.SPI0.DMA1_CH0.SPI0_RX.Transfer Data Size Of Peripheral=8-bit
+DMA.SPI0.DMA1_CH0.SPI0_RX.Direction=Peripheral To Memory
+DMA.SPI0.DMA1_CH0.SPI0_RX.Memory Buffer Selection=Memory0
+DMA.SPI0.DMA1_CH0.SPI0_RX.Peripheral Address=0x4001300C
+DMA.SPI0.DMA1_CH0.SPI0_RX.Transfer Number=0
+DMA.SPI0.DMA1_CH0.SPI0_RX.Memory 0 Address=0x00000000
+DMA.SPI0.DMA1_CH0.SPI0_RX.Multidata Transfer Mode=Disable
+DMA.SPI0.DMA1_CH0.SPI0_RX.Circular Mode=Disable
+DMA.SPI0.DMA1_CH0.SPI0_RX.Peripheral Address Generation=Fixed Address Mode
+DMA.SPI0.DMA1_CH0.SPI0_RX.FIFO Counter Critical Value=1 Word
+DMA.SPI0.DMA1_CH0.SPI0_RX.Memory Burst Type=Single
+DMA.SPI0.DMA1_CH3.SPI0_TX.DMA Request=SPI0_TX
+DMA.SPI0.DMA1_CH3.SPI0_TX.Memory Address Generation=Incremental Address Mode
+DMA.SPI0.DMA1_CH3.SPI0_TX.Transfer Data Size Of Memory=8-bit
+DMA.SPI0.DMA1_CH3.SPI0_TX.Memory 1 Address=0x00000000
+DMA.SPI0.DMA1_CH3.SPI0_TX.Priority=Middle
+DMA.SPI0.DMA1_CH3.SPI0_TX.Channel=DMA1_CH3
+DMA.SPI0.DMA1_CH3.SPI0_TX.Switch Buffer Mode=Disable
+DMA.SPI0.DMA1_CH3.SPI0_TX.Peripheral Burst Type=Single
+DMA.SPI0.DMA1_CH3.SPI0_TX.Transfer Data Size Of Peripheral=8-bit
+DMA.SPI0.DMA1_CH3.SPI0_TX.Direction=Memory To Peripheral
+DMA.SPI0.DMA1_CH3.SPI0_TX.Memory Buffer Selection=Memory0
+DMA.SPI0.DMA1_CH3.SPI0_TX.Peripheral Address=0x4001300C
+DMA.SPI0.DMA1_CH3.SPI0_TX.Transfer Number=0
+DMA.SPI0.DMA1_CH3.SPI0_TX.Memory 0 Address=0x00000000
+DMA.SPI0.DMA1_CH3.SPI0_TX.Multidata Transfer Mode=Disable
+DMA.SPI0.DMA1_CH3.SPI0_TX.Circular Mode=Disable
+DMA.SPI0.DMA1_CH3.SPI0_TX.Peripheral Address Generation=Fixed Address Mode
+DMA.SPI0.DMA1_CH3.SPI0_TX.FIFO Counter Critical Value=1 Word
+DMA.SPI0.DMA1_CH3.SPI0_TX.Memory Burst Type=Single
+DMA.SPI1.DMA0_CH3.SPI1_RX.DMA Request=SPI1_RX
+DMA.SPI1.DMA0_CH3.SPI1_RX.Memory Address Generation=Incremental Address Mode
+DMA.SPI1.DMA0_CH3.SPI1_RX.Transfer Data Size Of Memory=8-bit
+DMA.SPI1.DMA0_CH3.SPI1_RX.Memory 1 Address=0x00000000
+DMA.SPI1.DMA0_CH3.SPI1_RX.Priority=Middle
+DMA.SPI1.DMA0_CH3.SPI1_RX.Channel=DMA0_CH3
+DMA.SPI1.DMA0_CH3.SPI1_RX.Switch Buffer Mode=Disable
+DMA.SPI1.DMA0_CH3.SPI1_RX.Peripheral Burst Type=Single
+DMA.SPI1.DMA0_CH3.SPI1_RX.Transfer Data Size Of Peripheral=8-bit
+DMA.SPI1.DMA0_CH3.SPI1_RX.Direction=Peripheral To Memory
+DMA.SPI1.DMA0_CH3.SPI1_RX.Memory Buffer Selection=Memory0
+DMA.SPI1.DMA0_CH3.SPI1_RX.Peripheral Address=0x4000380C
+DMA.SPI1.DMA0_CH3.SPI1_RX.Transfer Number=0
+DMA.SPI1.DMA0_CH3.SPI1_RX.Memory 0 Address=0x00000000
+DMA.SPI1.DMA0_CH3.SPI1_RX.Multidata Transfer Mode=Disable
+DMA.SPI1.DMA0_CH3.SPI1_RX.Circular Mode=Disable
+DMA.SPI1.DMA0_CH3.SPI1_RX.Peripheral Address Generation=Fixed Address Mode
+DMA.SPI1.DMA0_CH3.SPI1_RX.FIFO Counter Critical Value=1 Word
+DMA.SPI1.DMA0_CH3.SPI1_RX.Memory Burst Type=Single
+DMA.SPI1.DMA0_CH4.SPI1_TX.DMA Request=SPI1_TX
+DMA.SPI1.DMA0_CH4.SPI1_TX.Memory Address Generation=Incremental Address Mode
+DMA.SPI1.DMA0_CH4.SPI1_TX.Transfer Data Size Of Memory=8-bit
+DMA.SPI1.DMA0_CH4.SPI1_TX.Memory 1 Address=0x00000000
+DMA.SPI1.DMA0_CH4.SPI1_TX.Priority=Middle
+DMA.SPI1.DMA0_CH4.SPI1_TX.Channel=DMA0_CH4
+DMA.SPI1.DMA0_CH4.SPI1_TX.Switch Buffer Mode=Disable
+DMA.SPI1.DMA0_CH4.SPI1_TX.Peripheral Burst Type=Single
+DMA.SPI1.DMA0_CH4.SPI1_TX.Transfer Data Size Of Peripheral=8-bit
+DMA.SPI1.DMA0_CH4.SPI1_TX.Direction=Memory To Peripheral
+DMA.SPI1.DMA0_CH4.SPI1_TX.Memory Buffer Selection=Memory0
+DMA.SPI1.DMA0_CH4.SPI1_TX.Peripheral Address=0x4000380C
+DMA.SPI1.DMA0_CH4.SPI1_TX.Transfer Number=0
+DMA.SPI1.DMA0_CH4.SPI1_TX.Memory 0 Address=0x00000000
+DMA.SPI1.DMA0_CH4.SPI1_TX.Multidata Transfer Mode=Disable
+DMA.SPI1.DMA0_CH4.SPI1_TX.Circular Mode=Disable
+DMA.SPI1.DMA0_CH4.SPI1_TX.Peripheral Address Generation=Fixed Address Mode
+DMA.SPI1.DMA0_CH4.SPI1_TX.FIFO Counter Critical Value=1 Word
+DMA.SPI1.DMA0_CH4.SPI1_TX.Memory Burst Type=Single
+DMA.SPI2.DMA0_CH0.SPI2_RX.DMA Request=SPI2_RX
+DMA.SPI2.DMA0_CH0.SPI2_RX.Memory Address Generation=Incremental Address Mode
+DMA.SPI2.DMA0_CH0.SPI2_RX.Transfer Data Size Of Memory=8-bit
+DMA.SPI2.DMA0_CH0.SPI2_RX.Memory 1 Address=0x00000000
+DMA.SPI2.DMA0_CH0.SPI2_RX.Priority=Middle
+DMA.SPI2.DMA0_CH0.SPI2_RX.Channel=DMA0_CH0
+DMA.SPI2.DMA0_CH0.SPI2_RX.Switch Buffer Mode=Disable
+DMA.SPI2.DMA0_CH0.SPI2_RX.Peripheral Burst Type=Single
+DMA.SPI2.DMA0_CH0.SPI2_RX.Transfer Data Size Of Peripheral=8-bit
+DMA.SPI2.DMA0_CH0.SPI2_RX.Direction=Peripheral To Memory
+DMA.SPI2.DMA0_CH0.SPI2_RX.Memory Buffer Selection=Memory0
+DMA.SPI2.DMA0_CH0.SPI2_RX.Peripheral Address=0x40003C0C
+DMA.SPI2.DMA0_CH0.SPI2_RX.Transfer Number=0
+DMA.SPI2.DMA0_CH0.SPI2_RX.Memory 0 Address=0x00000000
+DMA.SPI2.DMA0_CH0.SPI2_RX.Multidata Transfer Mode=Disable
+DMA.SPI2.DMA0_CH0.SPI2_RX.Circular Mode=Disable
+DMA.SPI2.DMA0_CH0.SPI2_RX.Peripheral Address Generation=Fixed Address Mode
+DMA.SPI2.DMA0_CH0.SPI2_RX.FIFO Counter Critical Value=1 Word
+DMA.SPI2.DMA0_CH0.SPI2_RX.Memory Burst Type=Single
+DMA.SPI2.DMA0_CH7.SPI2_TX.DMA Request=SPI2_TX
+DMA.SPI2.DMA0_CH7.SPI2_TX.Memory Address Generation=Incremental Address Mode
+DMA.SPI2.DMA0_CH7.SPI2_TX.Transfer Data Size Of Memory=8-bit
+DMA.SPI2.DMA0_CH7.SPI2_TX.Memory 1 Address=0x00000000
+DMA.SPI2.DMA0_CH7.SPI2_TX.Priority=Middle
+DMA.SPI2.DMA0_CH7.SPI2_TX.Channel=DMA0_CH7
+DMA.SPI2.DMA0_CH7.SPI2_TX.Switch Buffer Mode=Disable
+DMA.SPI2.DMA0_CH7.SPI2_TX.Peripheral Burst Type=Single
+DMA.SPI2.DMA0_CH7.SPI2_TX.Transfer Data Size Of Peripheral=8-bit
+DMA.SPI2.DMA0_CH7.SPI2_TX.Direction=Memory To Peripheral
+DMA.SPI2.DMA0_CH7.SPI2_TX.Memory Buffer Selection=Memory0
+DMA.SPI2.DMA0_CH7.SPI2_TX.Peripheral Address=0x40003C0C
+DMA.SPI2.DMA0_CH7.SPI2_TX.Transfer Number=0
+DMA.SPI2.DMA0_CH7.SPI2_TX.Memory 0 Address=0x00000000
+DMA.SPI2.DMA0_CH7.SPI2_TX.Multidata Transfer Mode=Disable
+DMA.SPI2.DMA0_CH7.SPI2_TX.Circular Mode=Disable
+DMA.SPI2.DMA0_CH7.SPI2_TX.Peripheral Address Generation=Fixed Address Mode
+DMA.SPI2.DMA0_CH7.SPI2_TX.FIFO Counter Critical Value=1 Word
+DMA.SPI2.DMA0_CH7.SPI2_TX.Memory Burst Type=Single
+DMA.USART0.DMA1_CH2.USART0_RX.DMA Request=USART0_RX
+DMA.USART0.DMA1_CH2.USART0_RX.Memory Address Generation=Incremental Address Mode
+DMA.USART0.DMA1_CH2.USART0_RX.Transfer Data Size Of Memory=8-bit
+DMA.USART0.DMA1_CH2.USART0_RX.Memory 1 Address=0x00000000
+DMA.USART0.DMA1_CH2.USART0_RX.Priority=Middle
+DMA.USART0.DMA1_CH2.USART0_RX.Channel=DMA1_CH2
+DMA.USART0.DMA1_CH2.USART0_RX.Switch Buffer Mode=Disable
+DMA.USART0.DMA1_CH2.USART0_RX.Peripheral Burst Type=Single
+DMA.USART0.DMA1_CH2.USART0_RX.Transfer Data Size Of Peripheral=8-bit
+DMA.USART0.DMA1_CH2.USART0_RX.Direction=Peripheral To Memory
+DMA.USART0.DMA1_CH2.USART0_RX.Memory Buffer Selection=Memory0
+DMA.USART0.DMA1_CH2.USART0_RX.Peripheral Address=0x40011004
+DMA.USART0.DMA1_CH2.USART0_RX.Transfer Number=0
+DMA.USART0.DMA1_CH2.USART0_RX.Memory 0 Address=0x00000000
+DMA.USART0.DMA1_CH2.USART0_RX.Multidata Transfer Mode=Disable
+DMA.USART0.DMA1_CH2.USART0_RX.Circular Mode=Disable
+DMA.USART0.DMA1_CH2.USART0_RX.Peripheral Address Generation=Fixed Address Mode
+DMA.USART0.DMA1_CH2.USART0_RX.FIFO Counter Critical Value=1 Word
+DMA.USART0.DMA1_CH2.USART0_RX.Memory Burst Type=Single
+DMA.USART0.DMA1_CH7.USART0_TX.DMA Request=USART0_TX
+DMA.USART0.DMA1_CH7.USART0_TX.Memory Address Generation=Incremental Address Mode
+DMA.USART0.DMA1_CH7.USART0_TX.Transfer Data Size Of Memory=8-bit
+DMA.USART0.DMA1_CH7.USART0_TX.Memory 1 Address=0x00000000
+DMA.USART0.DMA1_CH7.USART0_TX.Priority=Middle
+DMA.USART0.DMA1_CH7.USART0_TX.Channel=DMA1_CH7
+DMA.USART0.DMA1_CH7.USART0_TX.Switch Buffer Mode=Disable
+DMA.USART0.DMA1_CH7.USART0_TX.Peripheral Burst Type=Single
+DMA.USART0.DMA1_CH7.USART0_TX.Transfer Data Size Of Peripheral=8-bit
+DMA.USART0.DMA1_CH7.USART0_TX.Direction=Memory To Peripheral
+DMA.USART0.DMA1_CH7.USART0_TX.Memory Buffer Selection=Memory0
+DMA.USART0.DMA1_CH7.USART0_TX.Peripheral Address=0x40011004
+DMA.USART0.DMA1_CH7.USART0_TX.Transfer Number=0
+DMA.USART0.DMA1_CH7.USART0_TX.Memory 0 Address=0x00000000
+DMA.USART0.DMA1_CH7.USART0_TX.Multidata Transfer Mode=Disable
+DMA.USART0.DMA1_CH7.USART0_TX.Circular Mode=Disable
+DMA.USART0.DMA1_CH7.USART0_TX.Peripheral Address Generation=Fixed Address Mode
+DMA.USART0.DMA1_CH7.USART0_TX.FIFO Counter Critical Value=1 Word
+DMA.USART0.DMA1_CH7.USART0_TX.Memory Burst Type=Single
+DMA.USART1.DMA0_CH5.USART1_RX.DMA Request=USART1_RX
+DMA.USART1.DMA0_CH5.USART1_RX.Memory Address Generation=Incremental Address Mode
+DMA.USART1.DMA0_CH5.USART1_RX.Transfer Data Size Of Memory=8-bit
+DMA.USART1.DMA0_CH5.USART1_RX.Memory 1 Address=0x00000000
+DMA.USART1.DMA0_CH5.USART1_RX.Priority=Middle
+DMA.USART1.DMA0_CH5.USART1_RX.Channel=DMA0_CH5
+DMA.USART1.DMA0_CH5.USART1_RX.Switch Buffer Mode=Disable
+DMA.USART1.DMA0_CH5.USART1_RX.Peripheral Burst Type=Single
+DMA.USART1.DMA0_CH5.USART1_RX.Transfer Data Size Of Peripheral=8-bit
+DMA.USART1.DMA0_CH5.USART1_RX.Direction=Peripheral To Memory
+DMA.USART1.DMA0_CH5.USART1_RX.Memory Buffer Selection=Memory0
+DMA.USART1.DMA0_CH5.USART1_RX.Peripheral Address=0x40004404
+DMA.USART1.DMA0_CH5.USART1_RX.Transfer Number=0
+DMA.USART1.DMA0_CH5.USART1_RX.Memory 0 Address=0x00000000
+DMA.USART1.DMA0_CH5.USART1_RX.Multidata Transfer Mode=Disable
+DMA.USART1.DMA0_CH5.USART1_RX.Circular Mode=Disable
+DMA.USART1.DMA0_CH5.USART1_RX.Peripheral Address Generation=Fixed Address Mode
+DMA.USART1.DMA0_CH5.USART1_RX.FIFO Counter Critical Value=1 Word
+DMA.USART1.DMA0_CH5.USART1_RX.Memory Burst Type=Single
+DMA.USART1.DMA0_CH6.USART1_TX.DMA Request=USART1_TX
+DMA.USART1.DMA0_CH6.USART1_TX.Memory Address Generation=Incremental Address Mode
+DMA.USART1.DMA0_CH6.USART1_TX.Transfer Data Size Of Memory=8-bit
+DMA.USART1.DMA0_CH6.USART1_TX.Memory 1 Address=0x00000000
+DMA.USART1.DMA0_CH6.USART1_TX.Priority=Middle
+DMA.USART1.DMA0_CH6.USART1_TX.Channel=DMA0_CH6
+DMA.USART1.DMA0_CH6.USART1_TX.Switch Buffer Mode=Disable
+DMA.USART1.DMA0_CH6.USART1_TX.Peripheral Burst Type=Single
+DMA.USART1.DMA0_CH6.USART1_TX.Transfer Data Size Of Peripheral=8-bit
+DMA.USART1.DMA0_CH6.USART1_TX.Direction=Memory To Peripheral
+DMA.USART1.DMA0_CH6.USART1_TX.Memory Buffer Selection=Memory0
+DMA.USART1.DMA0_CH6.USART1_TX.Peripheral Address=0x40004404
+DMA.USART1.DMA0_CH6.USART1_TX.Transfer Number=0
+DMA.USART1.DMA0_CH6.USART1_TX.Memory 0 Address=0x00000000
+DMA.USART1.DMA0_CH6.USART1_TX.Multidata Transfer Mode=Disable
+DMA.USART1.DMA0_CH6.USART1_TX.Circular Mode=Disable
+DMA.USART1.DMA0_CH6.USART1_TX.Peripheral Address Generation=Fixed Address Mode
+DMA.USART1.DMA0_CH6.USART1_TX.FIFO Counter Critical Value=1 Word
+DMA.USART1.DMA0_CH6.USART1_TX.Memory Burst Type=Single
 
-[msd_system_init]
+[<GPIOConfigContent>]
+GPIOCONFIG.CONFIGINFO.SPI2.PC12.UserLabel=MCU_HV_SPI_MOSI
+GPIOCONFIG.CONFIGINFO.SPI2.PC12.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.SPI2.PC11.UserLabel=MCU_HV_SPI_MISO
+GPIOCONFIG.CONFIGINFO.SPI2.PC11.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.SPI2.PC10.UserLabel=MCU_HV_SPI_SCLK
+GPIOCONFIG.CONFIGINFO.SPI2.PC10.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.USART1.PD5.UserLabel=INTRS485_TX
+GPIOCONFIG.CONFIGINFO.USART1.PD5.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.USART1.PD6.UserLabel=INTRS485_RX
+GPIOCONFIG.CONFIGINFO.USART1.PD6.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.SPI1.PB14.UserLabel=MCU_SPI2_MISO
+GPIOCONFIG.CONFIGINFO.SPI1.PB14.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.SPI1.PB15.UserLabel=MCU_SPI2_MOSI
+GPIOCONFIG.CONFIGINFO.SPI1.PB15.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.SPI1.PB10.UserLabel=MCU_SPI2_SCLK
+GPIOCONFIG.CONFIGINFO.SPI1.PB10.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.I2C1.PF1.UserLabel=RTC_SCL
+GPIOCONFIG.CONFIGINFO.I2C1.PF1.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.I2C1.PF0.UserLabel=RTC_SDA
+GPIOCONFIG.CONFIGINFO.I2C1.PF0.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.USART0.PB7.UserLabel=MCU_AFE_RX
+GPIOCONFIG.CONFIGINFO.USART0.PB7.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.USART0.PB6.UserLabel=MCU_AFE_TX
+GPIOCONFIG.CONFIGINFO.USART0.PB6.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.I2C0.PB9.UserLabel=MCU_I2C1_SDA
+GPIOCONFIG.CONFIGINFO.I2C0.PB9.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.I2C0.PB8.UserLabel=MCU_I2C1_SCL
+GPIOCONFIG.CONFIGINFO.I2C0.PB8.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.ADC2.PF7.UserLabel=MCU_YLED_FBK
+GPIOCONFIG.CONFIGINFO.ADC2.PF7.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.ADC2.PF10.UserLabel=MCU_AI_NTC_POS
+GPIOCONFIG.CONFIGINFO.ADC2.PF10.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.ADC2.PF6.UserLabel=MCU_HSD_AN_IS2
+GPIOCONFIG.CONFIGINFO.ADC2.PF6.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.ADC2.PC3.UserLabel=MCU_AIN3
+GPIOCONFIG.CONFIGINFO.ADC2.PC3.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.ADC2.PF9.UserLabel=MCU_RLED_FBK
+GPIOCONFIG.CONFIGINFO.ADC2.PF9.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.ADC2.PF8.UserLabel=MCU_GLED_FBK
+GPIOCONFIG.CONFIGINFO.ADC2.PF8.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.ADC2.PF3.UserLabel=MCU_AIN_P24V
+GPIOCONFIG.CONFIGINFO.ADC2.PF3.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.ADC2.PC0.UserLabel=MCU_AIN1
+GPIOCONFIG.CONFIGINFO.ADC2.PC0.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.ADC2.PF5.UserLabel=MCU_HSD_AN_IS1
+GPIOCONFIG.CONFIGINFO.ADC2.PF5.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.ADC2.PC2.UserLabel=MCU_AIN2
+GPIOCONFIG.CONFIGINFO.ADC2.PC2.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.ADC2.PA0.UserLabel=MCU_AIN4
+GPIOCONFIG.CONFIGINFO.ADC2.PA0.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.ADC2.PF4.UserLabel=MCU_AIN_P12V
+GPIOCONFIG.CONFIGINFO.ADC2.PF4.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PB2.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PB2.UserLabel=MCU_Fr_Act
+GPIOCONFIG.CONFIGINFO.GPIO.PB2.GPIOMode=Input Mode
+GPIOCONFIG.CONFIGINFO.GPIO.PB2.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PG0.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PG0.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PG0.UserLabel=MCU_YLED_CTRL
+GPIOCONFIG.CONFIGINFO.GPIO.PG0.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PG0.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PG2.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PG2.UserLabel=MCU_FDCAN_INT
+GPIOCONFIG.CONFIGINFO.GPIO.PG2.GPIOMode=Input Mode
+GPIOCONFIG.CONFIGINFO.GPIO.PG2.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PG1.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PG1.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PG1.UserLabel=MCU_GLED_CTRL
+GPIOCONFIG.CONFIGINFO.GPIO.PG1.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PG1.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PG4.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PG4.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PG4.UserLabel=MCU_HSD_IN6
+GPIOCONFIG.CONFIGINFO.GPIO.PG4.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PG4.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PG3.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PG3.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PG3.UserLabel=MCU_HSD_IN5
+GPIOCONFIG.CONFIGINFO.GPIO.PG3.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PG3.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PG6.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PG6.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PG6.UserLabel=MCU_HSD_DSEL3
+GPIOCONFIG.CONFIGINFO.GPIO.PG6.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PG6.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PG5.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PG5.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PG5.UserLabel=MCU_HSD_DEN2
+GPIOCONFIG.CONFIGINFO.GPIO.PG5.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PG5.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PG8.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PG8.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PG8.UserLabel=MCU_HSD_IN8
+GPIOCONFIG.CONFIGINFO.GPIO.PG8.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PG8.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PG7.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PG7.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PG7.UserLabel=MCU_HSD_IN7
+GPIOCONFIG.CONFIGINFO.GPIO.PG7.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PG7.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PG9.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PG9.UserLabel=MCU_FAN_DI
+GPIOCONFIG.CONFIGINFO.GPIO.PG9.GPIOMode=Input Mode
+GPIOCONFIG.CONFIGINFO.GPIO.PG9.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PD12.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PD12.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PD12.UserLabel=MCU_WDI
+GPIOCONFIG.CONFIGINFO.GPIO.PD12.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PD12.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PD11.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PD11.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PD11.UserLabel=MCU_PESW_CTRL
+GPIOCONFIG.CONFIGINFO.GPIO.PD11.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PD11.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PF12.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PF12.UserLabel=MCU_Fr_Flt
+GPIOCONFIG.CONFIGINFO.GPIO.PF12.GPIOMode=Input Mode
+GPIOCONFIG.CONFIGINFO.GPIO.PF12.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PD14.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PD14.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PD14.UserLabel=MCU_RLY2_CTRL
+GPIOCONFIG.CONFIGINFO.GPIO.PD14.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PD14.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PF11.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PF11.UserLabel=MCU_DI_RSV2
+GPIOCONFIG.CONFIGINFO.GPIO.PF11.GPIOMode=Input Mode
+GPIOCONFIG.CONFIGINFO.GPIO.PF11.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PD13.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PD13.UserLabel=MCU_P24VIN_RST
+GPIOCONFIG.CONFIGINFO.GPIO.PD13.GPIOMode=Input Mode
+GPIOCONFIG.CONFIGINFO.GPIO.PD13.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PD10.OutputLevel=High
+GPIOCONFIG.CONFIGINFO.GPIO.PD10.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PD10.UserLabel=MCU_TF_CS
+GPIOCONFIG.CONFIGINFO.GPIO.PD10.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PD10.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PB11.OutputLevel=High
+GPIOCONFIG.CONFIGINFO.GPIO.PB11.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PB11.UserLabel=EEP_WP
+GPIOCONFIG.CONFIGINFO.GPIO.PB11.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PB11.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PF14.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PF14.UserLabel=MCU_DI_ADDR
+GPIOCONFIG.CONFIGINFO.GPIO.PF14.GPIOMode=Input Mode
+GPIOCONFIG.CONFIGINFO.GPIO.PF14.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PD1.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PD1.UserLabel=MCU_NEG_RLY_DI
+GPIOCONFIG.CONFIGINFO.GPIO.PD1.GPIOMode=Input Mode
+GPIOCONFIG.CONFIGINFO.GPIO.PD1.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PF13.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PF13.UserLabel=MCU_DR_IN
+GPIOCONFIG.CONFIGINFO.GPIO.PF13.GPIOMode=Input Mode
+GPIOCONFIG.CONFIGINFO.GPIO.PF13.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PD15.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PD15.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PD15.UserLabel=MCU_RLY1_CTRL
+GPIOCONFIG.CONFIGINFO.GPIO.PD15.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PD15.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PD0.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PD0.UserLabel=MCU_POS_RLY_DI
+GPIOCONFIG.CONFIGINFO.GPIO.PD0.GPIOMode=Input Mode
+GPIOCONFIG.CONFIGINFO.GPIO.PD0.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PD3.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PD3.UserLabel=MCU_QS_DI
+GPIOCONFIG.CONFIGINFO.GPIO.PD3.GPIOMode=Input Mode
+GPIOCONFIG.CONFIGINFO.GPIO.PD3.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PF15.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PF15.UserLabel=MCU_EPO
+GPIOCONFIG.CONFIGINFO.GPIO.PF15.GPIOMode=Input Mode
+GPIOCONFIG.CONFIGINFO.GPIO.PF15.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PD2.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PD2.UserLabel=MCU_PCHG_RLY_DI
+GPIOCONFIG.CONFIGINFO.GPIO.PD2.GPIOMode=Input Mode
+GPIOCONFIG.CONFIGINFO.GPIO.PD2.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PD4.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PD4.UserLabel=MCU_FUSE_DI
+GPIOCONFIG.CONFIGINFO.GPIO.PD4.GPIOMode=Input Mode
+GPIOCONFIG.CONFIGINFO.GPIO.PD4.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PD7.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PD7.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PD7.UserLabel=INTRS485_DIR
+GPIOCONFIG.CONFIGINFO.GPIO.PD7.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PD7.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PD9.OutputLevel=High
+GPIOCONFIG.CONFIGINFO.GPIO.PD9.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PD9.UserLabel=MCU_WDT_EN
+GPIOCONFIG.CONFIGINFO.GPIO.PD9.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PD9.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PD8.OutputLevel=High
+GPIOCONFIG.CONFIGINFO.GPIO.PD8.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PD8.UserLabel=MCU_Flash_CS
+GPIOCONFIG.CONFIGINFO.GPIO.PD8.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PD8.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PE0.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PE0.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PE0.UserLabel=MCU_HSD_DSEL2
+GPIOCONFIG.CONFIGINFO.GPIO.PE0.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PE0.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PE2.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PE2.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PE2.UserLabel=MCU_HSD_IN4
+GPIOCONFIG.CONFIGINFO.GPIO.PE2.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PE2.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PE4.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PE4.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PE4.UserLabel=MCU_HSD_DSEL1
+GPIOCONFIG.CONFIGINFO.GPIO.PE4.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PE4.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PE3.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PE3.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PE3.UserLabel=MCU_HSD_IN3
+GPIOCONFIG.CONFIGINFO.GPIO.PE3.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PE3.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PE6.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PE6.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PE6.UserLabel=MCU_HSD_IN2
+GPIOCONFIG.CONFIGINFO.GPIO.PE6.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PE6.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PE5.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PE5.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PE5.UserLabel=MCU_HSD_DEN1
+GPIOCONFIG.CONFIGINFO.GPIO.PE5.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PE5.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PE8.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PE8.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PE8.UserLabel=MCU_HV_EN
+GPIOCONFIG.CONFIGINFO.GPIO.PE8.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PE8.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PE7.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PE7.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PE7.UserLabel=MCU_RLED_CTRL
+GPIOCONFIG.CONFIGINFO.GPIO.PE7.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PE7.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PA6.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PA6.UserLabel=MCU_Fr_WRN
+GPIOCONFIG.CONFIGINFO.GPIO.PA6.GPIOMode=Input Mode
+GPIOCONFIG.CONFIGINFO.GPIO.PA6.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PA5.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PA5.UserLabel=MCU_FUSE2_DI
+GPIOCONFIG.CONFIGINFO.GPIO.PA5.GPIOMode=Input Mode
+GPIOCONFIG.CONFIGINFO.GPIO.PA5.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PE9.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PE9.UserLabel=MCU_AFE_WAKE
+GPIOCONFIG.CONFIGINFO.GPIO.PE9.GPIOMode=Input Mode
+GPIOCONFIG.CONFIGINFO.GPIO.PE9.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PA9.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PA9.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PA9.UserLabel=MCU_ADDR_DO
+GPIOCONFIG.CONFIGINFO.GPIO.PA9.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PA9.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PC13.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PC13.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PC13.UserLabel=MCU_HSD_IN1
+GPIOCONFIG.CONFIGINFO.GPIO.PC13.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PC13.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PE11.OutputLevel=High
+GPIOCONFIG.CONFIGINFO.GPIO.PE11.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PE11.UserLabel=MCU_AFE_CS1
+GPIOCONFIG.CONFIGINFO.GPIO.PE11.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PE11.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PE10.OutputLevel=High
+GPIOCONFIG.CONFIGINFO.GPIO.PE10.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PE10.UserLabel=MCU_AFE_CS2
+GPIOCONFIG.CONFIGINFO.GPIO.PE10.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PE10.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PE13.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PE13.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PE13.UserLabel=MCU_VPOS_CTRL
+GPIOCONFIG.CONFIGINFO.GPIO.PE13.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PE13.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PE12.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PE12.UserLabel=MCU_AFE_INTR
+GPIOCONFIG.CONFIGINFO.GPIO.PE12.GPIOMode=Input Mode
+GPIOCONFIG.CONFIGINFO.GPIO.PE12.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PG10.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PG10.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PG10.UserLabel=MCU_POSMOS_CTRL
+GPIOCONFIG.CONFIGINFO.GPIO.PG10.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PG10.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PA10.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PA10.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PA10.UserLabel=MCU_HSD_DSEL4
+GPIOCONFIG.CONFIGINFO.GPIO.PA10.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PA10.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PE15.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PE15.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PE15.UserLabel=MCU_IsoSPI_SEL
+GPIOCONFIG.CONFIGINFO.GPIO.PE15.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PE15.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PF2.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PF2.UserLabel=MCU_RTC_INT
+GPIOCONFIG.CONFIGINFO.GPIO.PF2.GPIOMode=Input Mode
+GPIOCONFIG.CONFIGINFO.GPIO.PF2.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PE14.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PE14.UserLabel=MCU_AFE_nFault
+GPIOCONFIG.CONFIGINFO.GPIO.PE14.GPIOMode=Input Mode
+GPIOCONFIG.CONFIGINFO.GPIO.PE14.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PG12.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PG12.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PG12.UserLabel=MCU_NEGMOS_CTRL
+GPIOCONFIG.CONFIGINFO.GPIO.PG12.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PG12.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PB1.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PB1.UserLabel=MCU_DI_RSV1
+GPIOCONFIG.CONFIGINFO.GPIO.PB1.GPIOMode=Input Mode
+GPIOCONFIG.CONFIGINFO.GPIO.PB1.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PG15.OutputLevel=High
+GPIOCONFIG.CONFIGINFO.GPIO.PG15.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PG15.UserLabel=MCU_FDCAN_CS
+GPIOCONFIG.CONFIGINFO.GPIO.PG15.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PG15.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PB0.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PB0.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PB0.UserLabel=MCU_RMII_RESET
+GPIOCONFIG.CONFIGINFO.GPIO.PB0.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PB0.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.ADC0.PA4.UserLabel=PCB_ID2
+GPIOCONFIG.CONFIGINFO.ADC0.PA4.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.ADC0.PA3.UserLabel=PCB_ID1
+GPIOCONFIG.CONFIGINFO.ADC0.PA3.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.CAN1.PB13.UserLabel=MCU_INTCAN_TX
+GPIOCONFIG.CONFIGINFO.CAN1.PB13.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.CAN1.PB12.UserLabel=MCU_INTCAN_RX
+GPIOCONFIG.CONFIGINFO.CAN1.PB12.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.CAN0.PA11.UserLabel=MCU_RKCAN_RX
+GPIOCONFIG.CONFIGINFO.CAN0.PA11.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.CAN0.PA12.UserLabel=MCU_RKCAN_TX
+GPIOCONFIG.CONFIGINFO.CAN0.PA12.ModifyFlag=TRUE
+
+[<NVICConfigContent>]
+NVIC.Configuration##PriorityGroup=4 bits For Preemption Priority 0 bit For Sub Priority
+NVIC.Non Maskable Interrupt##Enabled=TRUE
+NVIC.Non Maskable Interrupt##PreemptionPriority=0
+NVIC.Non Maskable Interrupt##SubPriority=0
+NVIC.Hardfault Interrupt##Enabled=TRUE
+NVIC.Hardfault Interrupt##PreemptionPriority=0
+NVIC.Hardfault Interrupt##SubPriority=0
+NVIC.System Service Call Via SWI Instruction##Enabled=TRUE
+NVIC.System Service Call Via SWI Instruction##PreemptionPriority=0
+NVIC.System Service Call Via SWI Instruction##SubPriority=0
+NVIC.Pendable Request For System Service##Enabled=TRUE
+NVIC.Pendable Request For System Service##PreemptionPriority=0
+NVIC.Pendable Request For System Service##SubPriority=0
+NVIC.System Tick Timer##Enabled=TRUE
+NVIC.System Tick Timer##PreemptionPriority=15
+NVIC.System Tick Timer##SubPriority=0
+NVIC.DMA0 Channel0 Global Interrupt##Enabled=TRUE
+NVIC.DMA0 Channel0 Global Interrupt##PreemptionPriority=6
+NVIC.DMA0 Channel0 Global Interrupt##SubPriority=0
+NVIC.DMA0 Channel3 Global Interrupt##Enabled=TRUE
+NVIC.DMA0 Channel3 Global Interrupt##PreemptionPriority=6
+NVIC.DMA0 Channel3 Global Interrupt##SubPriority=0
+NVIC.DMA0 Channel4 Global Interrupt##Enabled=TRUE
+NVIC.DMA0 Channel4 Global Interrupt##PreemptionPriority=6
+NVIC.DMA0 Channel4 Global Interrupt##SubPriority=0
+NVIC.DMA0 Channel5 Global Interrupt##Enabled=TRUE
+NVIC.DMA0 Channel5 Global Interrupt##PreemptionPriority=6
+NVIC.DMA0 Channel5 Global Interrupt##SubPriority=0
+NVIC.DMA0 Channel6 Global Interrupt##Enabled=TRUE
+NVIC.DMA0 Channel6 Global Interrupt##PreemptionPriority=6
+NVIC.DMA0 Channel6 Global Interrupt##SubPriority=0
+NVIC.ADC Global Interrupt##Enabled=TRUE
+NVIC.ADC Global Interrupt##PreemptionPriority=6
+NVIC.ADC Global Interrupt##SubPriority=0
+NVIC.CAN0 Tx Interrupt##Enabled=TRUE
+NVIC.CAN0 Tx Interrupt##PreemptionPriority=6
+NVIC.CAN0 Tx Interrupt##SubPriority=0
+NVIC.CAN0 Rx0 Interrupt##Enabled=TRUE
+NVIC.CAN0 Rx0 Interrupt##PreemptionPriority=6
+NVIC.CAN0 Rx0 Interrupt##SubPriority=0
+NVIC.CAN0 Rx1 Interrupt##Enabled=TRUE
+NVIC.CAN0 Rx1 Interrupt##PreemptionPriority=6
+NVIC.CAN0 Rx1 Interrupt##SubPriority=0
+NVIC.CAN0 EWMC Interrupt##Enabled=TRUE
+NVIC.CAN0 EWMC Interrupt##PreemptionPriority=6
+NVIC.CAN0 EWMC Interrupt##SubPriority=0
+NVIC.I2C0 Event Interrupt##Enabled=TRUE
+NVIC.I2C0 Event Interrupt##PreemptionPriority=7
+NVIC.I2C0 Event Interrupt##SubPriority=0
+NVIC.I2C0 Error Interrupt##Enabled=TRUE
+NVIC.I2C0 Error Interrupt##PreemptionPriority=7
+NVIC.I2C0 Error Interrupt##SubPriority=0
+NVIC.I2C1 Event Interrupt##Enabled=TRUE
+NVIC.I2C1 Event Interrupt##PreemptionPriority=7
+NVIC.I2C1 Event Interrupt##SubPriority=0
+NVIC.I2C1 Error Interrupt##Enabled=TRUE
+NVIC.I2C1 Error Interrupt##PreemptionPriority=7
+NVIC.I2C1 Error Interrupt##SubPriority=0
+NVIC.SPI0 Global Interrupt##Enabled=TRUE
+NVIC.SPI0 Global Interrupt##PreemptionPriority=6
+NVIC.SPI0 Global Interrupt##SubPriority=0
+NVIC.SPI1 Global Interrupt##Enabled=TRUE
+NVIC.SPI1 Global Interrupt##PreemptionPriority=6
+NVIC.SPI1 Global Interrupt##SubPriority=0
+NVIC.USART0 Global Interrupt##Enabled=TRUE
+NVIC.USART0 Global Interrupt##PreemptionPriority=6
+NVIC.USART0 Global Interrupt##SubPriority=0
+NVIC.USART1 Global Interrupt##Enabled=TRUE
+NVIC.USART1 Global Interrupt##PreemptionPriority=6
+NVIC.USART1 Global Interrupt##SubPriority=0
+NVIC.DMA0 Channel7 Global Interrupt##Enabled=TRUE
+NVIC.DMA0 Channel7 Global Interrupt##PreemptionPriority=6
+NVIC.DMA0 Channel7 Global Interrupt##SubPriority=0
+NVIC.SPI2 Global Interrupt##Enabled=TRUE
+NVIC.SPI2 Global Interrupt##PreemptionPriority=6
+NVIC.SPI2 Global Interrupt##SubPriority=0
+NVIC.DMA1 Channel0 Global Interrupt##Enabled=TRUE
+NVIC.DMA1 Channel0 Global Interrupt##PreemptionPriority=6
+NVIC.DMA1 Channel0 Global Interrupt##SubPriority=0
+NVIC.DMA1 Channel1 Global Interrupt##Enabled=TRUE
+NVIC.DMA1 Channel1 Global Interrupt##PreemptionPriority=6
+NVIC.DMA1 Channel1 Global Interrupt##SubPriority=0
+NVIC.DMA1 Channel2 Global Interrupt##Enabled=TRUE
+NVIC.DMA1 Channel2 Global Interrupt##PreemptionPriority=6
+NVIC.DMA1 Channel2 Global Interrupt##SubPriority=0
+NVIC.DMA1 Channel3 Global Interrupt##Enabled=TRUE
+NVIC.DMA1 Channel3 Global Interrupt##PreemptionPriority=6
+NVIC.DMA1 Channel3 Global Interrupt##SubPriority=0
+NVIC.DMA1 Channel4 Global Interrupt##Enabled=TRUE
+NVIC.DMA1 Channel4 Global Interrupt##PreemptionPriority=6
+NVIC.DMA1 Channel4 Global Interrupt##SubPriority=0
+NVIC.Ethernet Global Interrupt##Enabled=TRUE
+NVIC.Ethernet Global Interrupt##PreemptionPriority=5
+NVIC.Ethernet Global Interrupt##SubPriority=0
+NVIC.CAN1 Tx Interrupt##Enabled=TRUE
+NVIC.CAN1 Tx Interrupt##PreemptionPriority=6
+NVIC.CAN1 Tx Interrupt##SubPriority=0
+NVIC.CAN1 Rx0 Interrupt##Enabled=TRUE
+NVIC.CAN1 Rx0 Interrupt##PreemptionPriority=6
+NVIC.CAN1 Rx0 Interrupt##SubPriority=0
+NVIC.CAN1 Rx1 Interrupt##Enabled=TRUE
+NVIC.CAN1 Rx1 Interrupt##PreemptionPriority=6
+NVIC.CAN1 Rx1 Interrupt##SubPriority=0
+NVIC.CAN1 EWMC Interrupt##Enabled=TRUE
+NVIC.CAN1 EWMC Interrupt##PreemptionPriority=6
+NVIC.CAN1 EWMC Interrupt##SubPriority=0
+NVIC.DMA1 Channel7 Global Interrupt##Enabled=TRUE
+NVIC.DMA1 Channel7 Global Interrupt##PreemptionPriority=6
+NVIC.DMA1 Channel7 Global Interrupt##SubPriority=0
+NVIC.SYSCFG SRAM ECC Error Interrupt##Enabled=TRUE
+NVIC.SYSCFG SRAM ECC Error Interrupt##PreemptionPriority=0
+NVIC.SYSCFG SRAM ECC Error Interrupt##SubPriority=0
+
+[<ProjectManagerSettingContent>]
+ProjectManagerSetting.OverwriteFirmwareLib=true
+ProjectManagerSetting.OverwriteLDFile=true
+ProjectManagerSetting.OverwriteStartupFile=true
+ProjectManagerSetting.OverwriteCFGFile=true
+
+七、完整初始化源码
+/*
+    \file  gd32f527_init.c
+*/
+/*
+    Copyright (c) 2026, GigaDevice Semiconductor Inc.
+
+    All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+    1. Redistributions of source code must retain the above copyright notice, this
+       list of conditions and the following disclaimer.
+    2. Redistributions in binary form must reproduce the above copyright notice,
+       this list of conditions and the following disclaimer in the documentation
+       and/or other materials provided with the distribution.
+    3. Neither the name of the copyright holder nor the names of its contributors
+       may be used to endorse or promote products derived from this software without
+       specific prior written permission.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT,
+INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT
+NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY
+OF SUCH DAMAGE.
+*/
+
+#include "gd32f527_init.h"
+#include "gd32f527_it.h"
+
+/* External Includes*/
+/* user code [External Includes] begin */
+
+#include "bsp/bsp_board.h"
+#include "bsp/bsp_enet.h"
+
+/* Keep EB GPIO/reset/MAC setup; adapt only the PHY-dependent library call. */
+#define enet_init bsp_lan8720_mac_init
+
+/* user code [External Includes] end */
+
+/* Private Type Definitions */
+/* user code [Private Type Definitions] begin */
+
+/* user code [Private Type Definitions] end */
+
+/* Private Macros */
+/* user code [Private Macros] begin */
+
+/* user code [Private Macros] end */
+
+/* Private Constants */
+/* user code [Private Constants] begin */
+
+/* user code [Private Constants] end */
+
+/* Private Variables */
+/* user code [Private Variables] begin */
+
+/* user code [Private Variables] end */
+
+/* Private Function Declaration */
+/* user code [Private Function Declaration] begin */
+
+/* user code [Private Function Declaration] end */
+
+/* Extern Variables */
+/* user code [Extern Variables] begin */
+
+/* user code [Extern Variables] end */
+
+/*!
+    \brief      SYSTEM initialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_system_init(void)
+{
+    /* user code [system_init local 0] begin */
+
+    /* user code [system_init local 0] end */
+
     rcu_periph_clock_enable(RCU_SYSCFG);
+
     nvic_priority_group_set(NVIC_PRIGROUP_PRE4_SUB0);
+
     nvic_exception_irq_enable(SVCall_IRQn, 0, 0);
     nvic_exception_irq_enable(PendSV_IRQn, 0, 0);
     nvic_exception_irq_enable(SysTick_IRQn, 15, 0);
     nvic_irq_enable(SYSCFG_SRAM_ECC_ER_IRQn, 0, 0);
 
-[msd_clock_init]
+    /* user code [system_init local 1] begin */
+
+    /* user code [system_init local 1] end */
+}
+
+/*!
+    \brief      CLOCK initialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_clock_init(void)
+{
+    /* user code [clock_init local 0] begin */
+
     uint32_t saved_primask = __get_PRIMASK();
     __disable_irq();
+
+    /* user code [clock_init local 0] end */
+
     rcu_osci_on(RCU_HXTAL);
     while (rcu_osci_stab_wait(RCU_HXTAL) != SUCCESS);
+
     RCU_APB1EN |= RCU_APB1EN_PMUEN;
     PMU_CTL |= PMU_CTL_LDOVS;
+
     rcu_ahb_clock_config(RCU_AHB_CKSYS_DIV1);
     rcu_apb1_clock_config(RCU_APB1_CKAHB_DIV4);
     rcu_apb2_clock_config(RCU_APB2_CKAHB_DIV4);
+
     rcu_pll_config(RCU_PLLSRC_HXTAL, (20U), (400U), (2U), (4U));
     rcu_osci_on(RCU_PLL_CK);
     while (rcu_osci_stab_wait(RCU_PLL_CK) != SUCCESS);
+
+    /* Enable the high-drive */
     PMU_CTL |= PMU_CTL_HDEN;
     while (0U == (PMU_CS & PMU_CS_HDRF)) {}
+
+    /* select the high-drive mode */
     PMU_CTL |= PMU_CTL_HDS;
     while (0U == (PMU_CS & PMU_CS_HDSRF)) {}
+
     rcu_system_clock_source_config(RCU_CKSYSSRC_PLLP);
     while (RCU_SCSS_PLLP != rcu_system_clock_source_get());
+
+    /* update SystemCoreClock value */
     SystemCoreClockUpdate();
+
+    /* setup systick timer for 1000Hz interrupts */
     if (SysTick_Config(SystemCoreClock / 1000U))
     {
+        /* capture error */
         while (1);
     }
+
     systick_clksource_set(SYSTICK_CLKSOURCE_HCLK);
+
+    /* user code [clock_init local 1] begin */
+
     bsp_board_stop_boot_tick();
     __set_PRIMASK(saved_primask);
 
-[msd_dma_init]
+    /* user code [clock_init local 1] end */
+}
+
+/*!
+    \brief      DMA initialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_dma_init(void)
+{
+    /* user code [dma_init local 0] begin */
+
+    /* user code [dma_init local 0] end */
+
     rcu_periph_clock_enable(RCU_DMA0);
     rcu_periph_clock_enable(RCU_DMA1);
+
     nvic_irq_enable(DMA0_Channel0_IRQn, 6, 0);
     nvic_irq_enable(DMA0_Channel3_IRQn, 6, 0);
     nvic_irq_enable(DMA0_Channel4_IRQn, 6, 0);
@@ -613,7 +1478,43 @@ ENET 通用 init 段不可达，实际初始化见附录B。
     nvic_irq_enable(DMA1_Channel7_IRQn, 6, 0);
     nvic_irq_enable(DMA0_Channel7_IRQn, 6, 0);
 
-[msd_gpio_init]
+    /* user code [dma_init local 1] begin */
+
+    /* user code [dma_init local 1] end */
+}
+
+/*!
+    \brief      DMA deinitialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_dma_deinit(void)
+{
+    /* user code [dma_deinit local 0] begin */
+
+    /* user code [dma_deinit local 0] end */
+
+    rcu_periph_clock_disable(RCU_DMA0);
+    rcu_periph_clock_disable(RCU_DMA1);
+
+    /* user code [dma_deinit local 1] begin */
+
+    /* user code [dma_deinit local 1] end */
+}
+
+/*!
+    \brief      GPIO initialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_gpio_init(void)
+{
+    /* user code [gpio_init local 0] begin */
+
+    /* user code [gpio_init local 0] end */
+
     rcu_periph_clock_enable(RCU_GPIOG);
     rcu_periph_clock_enable(RCU_GPIOD);
     rcu_periph_clock_enable(RCU_GPIOC);
@@ -621,142 +1522,244 @@ ENET 通用 init 段不可达，实际初始化见附录B。
     rcu_periph_clock_enable(RCU_GPIOE);
     rcu_periph_clock_enable(RCU_GPIOB);
     rcu_periph_clock_enable(RCU_GPIOA);
+
     gpio_mode_set(MCU_Fr_Act_B2_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_Fr_Act_B2_PIN);
+
     gpio_bit_reset(MCU_YLED_CTRL_G0_GPIO_PORT, MCU_YLED_CTRL_G0_PIN);
     gpio_mode_set(MCU_YLED_CTRL_G0_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_YLED_CTRL_G0_PIN);
     gpio_output_options_set(MCU_YLED_CTRL_G0_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_YLED_CTRL_G0_PIN);
+
     gpio_mode_set(MCU_FDCAN_INT_G2_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_FDCAN_INT_G2_PIN);
+
     gpio_bit_reset(MCU_GLED_CTRL_G1_GPIO_PORT, MCU_GLED_CTRL_G1_PIN);
     gpio_mode_set(MCU_GLED_CTRL_G1_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_GLED_CTRL_G1_PIN);
     gpio_output_options_set(MCU_GLED_CTRL_G1_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_GLED_CTRL_G1_PIN);
+
     gpio_bit_reset(MCU_HSD_IN6_G4_GPIO_PORT, MCU_HSD_IN6_G4_PIN);
     gpio_mode_set(MCU_HSD_IN6_G4_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HSD_IN6_G4_PIN);
     gpio_output_options_set(MCU_HSD_IN6_G4_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HSD_IN6_G4_PIN);
+
     gpio_bit_reset(MCU_HSD_IN5_G3_GPIO_PORT, MCU_HSD_IN5_G3_PIN);
     gpio_mode_set(MCU_HSD_IN5_G3_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HSD_IN5_G3_PIN);
     gpio_output_options_set(MCU_HSD_IN5_G3_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HSD_IN5_G3_PIN);
+
     gpio_bit_reset(MCU_HSD_DSEL3_G6_GPIO_PORT, MCU_HSD_DSEL3_G6_PIN);
     gpio_mode_set(MCU_HSD_DSEL3_G6_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HSD_DSEL3_G6_PIN);
     gpio_output_options_set(MCU_HSD_DSEL3_G6_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HSD_DSEL3_G6_PIN);
+
     gpio_bit_reset(MCU_HSD_DEN2_G5_GPIO_PORT, MCU_HSD_DEN2_G5_PIN);
     gpio_mode_set(MCU_HSD_DEN2_G5_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HSD_DEN2_G5_PIN);
     gpio_output_options_set(MCU_HSD_DEN2_G5_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HSD_DEN2_G5_PIN);
+
     gpio_bit_reset(MCU_HSD_IN8_G8_GPIO_PORT, MCU_HSD_IN8_G8_PIN);
     gpio_mode_set(MCU_HSD_IN8_G8_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HSD_IN8_G8_PIN);
     gpio_output_options_set(MCU_HSD_IN8_G8_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HSD_IN8_G8_PIN);
+
     gpio_bit_reset(MCU_HSD_IN7_G7_GPIO_PORT, MCU_HSD_IN7_G7_PIN);
     gpio_mode_set(MCU_HSD_IN7_G7_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HSD_IN7_G7_PIN);
     gpio_output_options_set(MCU_HSD_IN7_G7_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HSD_IN7_G7_PIN);
+
     gpio_mode_set(MCU_FAN_DI_G9_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_FAN_DI_G9_PIN);
+
     gpio_bit_reset(MCU_WDI_D12_GPIO_PORT, MCU_WDI_D12_PIN);
     gpio_mode_set(MCU_WDI_D12_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_WDI_D12_PIN);
     gpio_output_options_set(MCU_WDI_D12_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_WDI_D12_PIN);
+
     gpio_bit_reset(MCU_PESW_CTRL_D11_GPIO_PORT, MCU_PESW_CTRL_D11_PIN);
     gpio_mode_set(MCU_PESW_CTRL_D11_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_PESW_CTRL_D11_PIN);
     gpio_output_options_set(MCU_PESW_CTRL_D11_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_PESW_CTRL_D11_PIN);
+
     gpio_mode_set(MCU_Fr_Flt_F12_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_Fr_Flt_F12_PIN);
+
     gpio_bit_reset(MCU_RLY2_CTRL_D14_GPIO_PORT, MCU_RLY2_CTRL_D14_PIN);
     gpio_mode_set(MCU_RLY2_CTRL_D14_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_RLY2_CTRL_D14_PIN);
     gpio_output_options_set(MCU_RLY2_CTRL_D14_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_RLY2_CTRL_D14_PIN);
+
     gpio_mode_set(MCU_DI_RSV2_F11_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_DI_RSV2_F11_PIN);
+
     gpio_mode_set(MCU_P24VIN_RST_D13_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_P24VIN_RST_D13_PIN);
+
     gpio_bit_set(MCU_TF_CS_D10_GPIO_PORT, MCU_TF_CS_D10_PIN);
     gpio_mode_set(MCU_TF_CS_D10_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_TF_CS_D10_PIN);
     gpio_output_options_set(MCU_TF_CS_D10_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_TF_CS_D10_PIN);
+
     gpio_bit_set(EEP_WP_B11_GPIO_PORT, EEP_WP_B11_PIN);
     gpio_mode_set(EEP_WP_B11_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, EEP_WP_B11_PIN);
     gpio_output_options_set(EEP_WP_B11_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, EEP_WP_B11_PIN);
+
     gpio_mode_set(MCU_DI_ADDR_F14_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_DI_ADDR_F14_PIN);
+
     gpio_mode_set(MCU_NEG_RLY_DI_D1_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_NEG_RLY_DI_D1_PIN);
+
     gpio_mode_set(MCU_DR_IN_F13_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_DR_IN_F13_PIN);
+
     gpio_bit_reset(MCU_RLY1_CTRL_D15_GPIO_PORT, MCU_RLY1_CTRL_D15_PIN);
     gpio_mode_set(MCU_RLY1_CTRL_D15_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_RLY1_CTRL_D15_PIN);
     gpio_output_options_set(MCU_RLY1_CTRL_D15_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_RLY1_CTRL_D15_PIN);
+
     gpio_mode_set(MCU_POS_RLY_DI_D0_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_POS_RLY_DI_D0_PIN);
+
     gpio_mode_set(MCU_QS_DI_D3_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_QS_DI_D3_PIN);
+
     gpio_mode_set(MCU_EPO_F15_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_EPO_F15_PIN);
+
     gpio_mode_set(MCU_PCHG_RLY_DI_D2_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_PCHG_RLY_DI_D2_PIN);
+
     gpio_mode_set(MCU_FUSE_DI_D4_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_FUSE_DI_D4_PIN);
+
     gpio_bit_reset(INTRS485_DIR_D7_GPIO_PORT, INTRS485_DIR_D7_PIN);
     gpio_mode_set(INTRS485_DIR_D7_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, INTRS485_DIR_D7_PIN);
     gpio_output_options_set(INTRS485_DIR_D7_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, INTRS485_DIR_D7_PIN);
+
     gpio_bit_set(MCU_WDT_EN_D9_GPIO_PORT, MCU_WDT_EN_D9_PIN);
     gpio_mode_set(MCU_WDT_EN_D9_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_WDT_EN_D9_PIN);
     gpio_output_options_set(MCU_WDT_EN_D9_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_WDT_EN_D9_PIN);
+
     gpio_bit_set(MCU_Flash_CS_D8_GPIO_PORT, MCU_Flash_CS_D8_PIN);
     gpio_mode_set(MCU_Flash_CS_D8_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_Flash_CS_D8_PIN);
     gpio_output_options_set(MCU_Flash_CS_D8_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_Flash_CS_D8_PIN);
+
     gpio_bit_reset(MCU_HSD_DSEL2_E0_GPIO_PORT, MCU_HSD_DSEL2_E0_PIN);
     gpio_mode_set(MCU_HSD_DSEL2_E0_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HSD_DSEL2_E0_PIN);
     gpio_output_options_set(MCU_HSD_DSEL2_E0_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HSD_DSEL2_E0_PIN);
+
     gpio_bit_reset(MCU_HSD_IN4_E2_GPIO_PORT, MCU_HSD_IN4_E2_PIN);
     gpio_mode_set(MCU_HSD_IN4_E2_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HSD_IN4_E2_PIN);
     gpio_output_options_set(MCU_HSD_IN4_E2_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HSD_IN4_E2_PIN);
+
     gpio_bit_reset(MCU_HSD_DSEL1_E4_GPIO_PORT, MCU_HSD_DSEL1_E4_PIN);
     gpio_mode_set(MCU_HSD_DSEL1_E4_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HSD_DSEL1_E4_PIN);
     gpio_output_options_set(MCU_HSD_DSEL1_E4_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HSD_DSEL1_E4_PIN);
+
     gpio_bit_reset(MCU_HSD_IN3_E3_GPIO_PORT, MCU_HSD_IN3_E3_PIN);
     gpio_mode_set(MCU_HSD_IN3_E3_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HSD_IN3_E3_PIN);
     gpio_output_options_set(MCU_HSD_IN3_E3_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HSD_IN3_E3_PIN);
+
     gpio_bit_reset(MCU_HSD_IN2_E6_GPIO_PORT, MCU_HSD_IN2_E6_PIN);
     gpio_mode_set(MCU_HSD_IN2_E6_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HSD_IN2_E6_PIN);
     gpio_output_options_set(MCU_HSD_IN2_E6_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HSD_IN2_E6_PIN);
+
     gpio_bit_reset(MCU_HSD_DEN1_E5_GPIO_PORT, MCU_HSD_DEN1_E5_PIN);
     gpio_mode_set(MCU_HSD_DEN1_E5_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HSD_DEN1_E5_PIN);
     gpio_output_options_set(MCU_HSD_DEN1_E5_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HSD_DEN1_E5_PIN);
+
     gpio_bit_reset(MCU_HV_EN_E8_GPIO_PORT, MCU_HV_EN_E8_PIN);
     gpio_mode_set(MCU_HV_EN_E8_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HV_EN_E8_PIN);
     gpio_output_options_set(MCU_HV_EN_E8_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HV_EN_E8_PIN);
+
     gpio_bit_reset(MCU_RLED_CTRL_E7_GPIO_PORT, MCU_RLED_CTRL_E7_PIN);
     gpio_mode_set(MCU_RLED_CTRL_E7_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_RLED_CTRL_E7_PIN);
     gpio_output_options_set(MCU_RLED_CTRL_E7_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_RLED_CTRL_E7_PIN);
+
     gpio_mode_set(MCU_Fr_WRN_A6_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_Fr_WRN_A6_PIN);
+
     gpio_mode_set(MCU_FUSE2_DI_A5_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_FUSE2_DI_A5_PIN);
+
     gpio_mode_set(MCU_AFE_WAKE_E9_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_AFE_WAKE_E9_PIN);
+
     gpio_bit_reset(MCU_ADDR_DO_A9_GPIO_PORT, MCU_ADDR_DO_A9_PIN);
     gpio_mode_set(MCU_ADDR_DO_A9_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_ADDR_DO_A9_PIN);
     gpio_output_options_set(MCU_ADDR_DO_A9_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_ADDR_DO_A9_PIN);
+
     gpio_bit_reset(MCU_HSD_IN1_C13_GPIO_PORT, MCU_HSD_IN1_C13_PIN);
     gpio_mode_set(MCU_HSD_IN1_C13_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HSD_IN1_C13_PIN);
     gpio_output_options_set(MCU_HSD_IN1_C13_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HSD_IN1_C13_PIN);
+
     gpio_bit_set(MCU_AFE_CS1_E11_GPIO_PORT, MCU_AFE_CS1_E11_PIN);
     gpio_mode_set(MCU_AFE_CS1_E11_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_AFE_CS1_E11_PIN);
     gpio_output_options_set(MCU_AFE_CS1_E11_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_AFE_CS1_E11_PIN);
+
     gpio_bit_set(MCU_AFE_CS2_E10_GPIO_PORT, MCU_AFE_CS2_E10_PIN);
     gpio_mode_set(MCU_AFE_CS2_E10_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_AFE_CS2_E10_PIN);
     gpio_output_options_set(MCU_AFE_CS2_E10_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_AFE_CS2_E10_PIN);
+
     gpio_bit_reset(MCU_VPOS_CTRL_E13_GPIO_PORT, MCU_VPOS_CTRL_E13_PIN);
     gpio_mode_set(MCU_VPOS_CTRL_E13_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_VPOS_CTRL_E13_PIN);
     gpio_output_options_set(MCU_VPOS_CTRL_E13_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_VPOS_CTRL_E13_PIN);
+
     gpio_mode_set(MCU_AFE_INTR_E12_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_AFE_INTR_E12_PIN);
+
     gpio_bit_reset(MCU_POSMOS_CTRL_G10_GPIO_PORT, MCU_POSMOS_CTRL_G10_PIN);
     gpio_mode_set(MCU_POSMOS_CTRL_G10_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_POSMOS_CTRL_G10_PIN);
     gpio_output_options_set(MCU_POSMOS_CTRL_G10_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_POSMOS_CTRL_G10_PIN);
+
     gpio_bit_reset(MCU_HSD_DSEL4_A10_GPIO_PORT, MCU_HSD_DSEL4_A10_PIN);
     gpio_mode_set(MCU_HSD_DSEL4_A10_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_HSD_DSEL4_A10_PIN);
     gpio_output_options_set(MCU_HSD_DSEL4_A10_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HSD_DSEL4_A10_PIN);
+
     gpio_bit_reset(MCU_IsoSPI_SEL_E15_GPIO_PORT, MCU_IsoSPI_SEL_E15_PIN);
     gpio_mode_set(MCU_IsoSPI_SEL_E15_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_IsoSPI_SEL_E15_PIN);
     gpio_output_options_set(MCU_IsoSPI_SEL_E15_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_IsoSPI_SEL_E15_PIN);
+
     gpio_mode_set(MCU_RTC_INT_F2_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_RTC_INT_F2_PIN);
+
     gpio_mode_set(MCU_AFE_nFault_E14_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_AFE_nFault_E14_PIN);
+
     gpio_bit_reset(MCU_NEGMOS_CTRL_G12_GPIO_PORT, MCU_NEGMOS_CTRL_G12_PIN);
     gpio_mode_set(MCU_NEGMOS_CTRL_G12_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_NEGMOS_CTRL_G12_PIN);
     gpio_output_options_set(MCU_NEGMOS_CTRL_G12_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_NEGMOS_CTRL_G12_PIN);
+
     gpio_mode_set(MCU_DI_RSV1_B1_GPIO_PORT, GPIO_MODE_INPUT, GPIO_PUPD_NONE, MCU_DI_RSV1_B1_PIN);
+
     gpio_bit_set(MCU_FDCAN_CS_G15_GPIO_PORT, MCU_FDCAN_CS_G15_PIN);
     gpio_mode_set(MCU_FDCAN_CS_G15_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_FDCAN_CS_G15_PIN);
     gpio_output_options_set(MCU_FDCAN_CS_G15_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_FDCAN_CS_G15_PIN);
+
     gpio_bit_reset(MCU_RMII_RESET_B0_GPIO_PORT, MCU_RMII_RESET_B0_PIN);
     gpio_mode_set(MCU_RMII_RESET_B0_GPIO_PORT, GPIO_MODE_OUTPUT, GPIO_PUPD_NONE, MCU_RMII_RESET_B0_PIN);
     gpio_output_options_set(MCU_RMII_RESET_B0_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_RMII_RESET_B0_PIN);
-    bsp_board_configure_watchdog();
 
-[msd_adc0_init]
+    /* user code [gpio_init local 1] begin */
+
+
+    /* user code [gpio_init local 1] end */
+}
+
+/*!
+    \brief      GPIO deinitialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_gpio_deinit(void)
+{
+    /* user code [gpio_deinit local 0] begin */
+
+    /* user code [gpio_deinit local 0] end */
+
+    rcu_periph_clock_disable(RCU_GPIOG);
+    rcu_periph_clock_disable(RCU_GPIOD);
+    rcu_periph_clock_disable(RCU_GPIOC);
+    rcu_periph_clock_disable(RCU_GPIOF);
+    rcu_periph_clock_disable(RCU_GPIOE);
+    rcu_periph_clock_disable(RCU_GPIOB);
+    rcu_periph_clock_disable(RCU_GPIOA);
+
+    /* user code [gpio_deinit local 1] begin */
+
+    /* user code [gpio_deinit local 1] end */
+}
+
+/*!
+    \brief      ADC0 initialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_adc0_init(void)
+{
+    /* user code [adc0_init local 0] begin */
+
+    /* user code [adc0_init local 0] end */
+
     dma_single_data_parameter_struct adc0_dma_single_data_parameter;
+
     rcu_periph_clock_enable(RCU_ADC0);
+
     gpio_mode_set(PCB_ID2_A4_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, PCB_ID2_A4_PIN);
+
     gpio_mode_set(PCB_ID1_A3_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, PCB_ID1_A3_PIN);
+
     adc_sync_mode_config(ADC_SYNC_MODE_INDEPENDENT);
     adc_sync_dma_config(ADC_SYNC_DMA_DISABLE);
     adc_sync_delay_config(ADC_SYNC_DELAY_5CYCLE);
@@ -770,7 +1773,9 @@ ENET 通用 init 段不可达，实际初始化见附录B。
     adc_routine_channel_config(ADC0, 1, ADC_CHANNEL_4, ADC_SAMPLETIME_3);
     adc_external_trigger_config(ADC0, ADC_ROUTINE_CHANNEL, EXTERNAL_TRIGGER_DISABLE);
     adc_watchdog_threshold_config(ADC0, 0, 4095);
+
     dma_single_data_para_struct_init(&adc0_dma_single_data_parameter);
+
     adc0_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
     adc0_dma_single_data_parameter.memory0_addr = 0x00000000;
     adc0_dma_single_data_parameter.periph_addr = 0x4001204C;
@@ -780,26 +1785,80 @@ ENET 通用 init 段不可达，实际初始化见附录B。
     adc0_dma_single_data_parameter.number = 0;
     adc0_dma_single_data_parameter.priority = DMA_PRIORITY_HIGH;
     dma_single_data_mode_init(DMA1, DMA_CH4, &adc0_dma_single_data_parameter);
+
     dma_circulation_enable(DMA1, DMA_CH4);
     dma_channel_subperipheral_select(DMA1, DMA_CH4, DMA_SUBPERI0);
     dma_switch_buffer_mode_enable(DMA1, DMA_CH4, DISABLE);
+
     nvic_irq_enable(ADC_IRQn, 6, 0);
 
-[msd_adc2_init]
+    /* user code [adc0_init local 1] begin */
+
+    /* user code [adc0_init local 1] end */
+}
+
+/*!
+    \brief      ADC0 deinitialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_adc0_deinit(void)
+{
+    /* user code [adc0_deinit local 0] begin */
+
+    /* user code [adc0_deinit local 0] end */
+    adc_deinit();
+
+    rcu_periph_clock_disable(RCU_ADC0);
+
+    dma_deinit(DMA1, DMA_CH4);
+
+    /* user code [adc0_deinit local 1] begin */
+
+    /* user code [adc0_deinit local 1] end */
+}
+
+/*!
+    \brief      ADC2 initialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_adc2_init(void)
+{
+    /* user code [adc2_init local 0] begin */
+
+    /* user code [adc2_init local 0] end */
+
     dma_single_data_parameter_struct adc2_dma_single_data_parameter;
+
     rcu_periph_clock_enable(RCU_ADC2);
+
     gpio_mode_set(MCU_YLED_FBK_F7_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, MCU_YLED_FBK_F7_PIN);
+
     gpio_mode_set(MCU_AI_NTC_POS_F10_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, MCU_AI_NTC_POS_F10_PIN);
+
     gpio_mode_set(MCU_HSD_AN_IS2_F6_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, MCU_HSD_AN_IS2_F6_PIN);
+
     gpio_mode_set(MCU_AIN3_C3_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, MCU_AIN3_C3_PIN);
+
     gpio_mode_set(MCU_RLED_FBK_F9_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, MCU_RLED_FBK_F9_PIN);
+
     gpio_mode_set(MCU_GLED_FBK_F8_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, MCU_GLED_FBK_F8_PIN);
+
     gpio_mode_set(MCU_AIN_P24V_F3_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, MCU_AIN_P24V_F3_PIN);
+
     gpio_mode_set(MCU_AIN1_C0_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, MCU_AIN1_C0_PIN);
+
     gpio_mode_set(MCU_HSD_AN_IS1_F5_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, MCU_HSD_AN_IS1_F5_PIN);
+
     gpio_mode_set(MCU_AIN2_C2_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, MCU_AIN2_C2_PIN);
+
     gpio_mode_set(MCU_AIN4_A0_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, MCU_AIN4_A0_PIN);
+
     gpio_mode_set(MCU_AIN_P12V_F4_GPIO_PORT, GPIO_MODE_ANALOG, GPIO_PUPD_NONE, MCU_AIN_P12V_F4_PIN);
+
     adc_sync_mode_config(ADC_SYNC_MODE_INDEPENDENT);
     adc_sync_dma_config(ADC_SYNC_DMA_DISABLE);
     adc_sync_delay_config(ADC_SYNC_DELAY_5CYCLE);
@@ -823,7 +1882,9 @@ ENET 通用 init 段不可达，实际初始化见附录B。
     adc_routine_channel_config(ADC2, 11, ADC_CHANNEL_15, ADC_SAMPLETIME_3);
     adc_external_trigger_config(ADC2, ADC_ROUTINE_CHANNEL, EXTERNAL_TRIGGER_DISABLE);
     adc_watchdog_threshold_config(ADC2, 0, 4095);
+
     dma_single_data_para_struct_init(&adc2_dma_single_data_parameter);
+
     adc2_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
     adc2_dma_single_data_parameter.memory0_addr = 0x00000000;
     adc2_dma_single_data_parameter.periph_addr = 0x4001224C;
@@ -833,21 +1894,66 @@ ENET 通用 init 段不可达，实际初始化见附录B。
     adc2_dma_single_data_parameter.number = 0;
     adc2_dma_single_data_parameter.priority = DMA_PRIORITY_HIGH;
     dma_single_data_mode_init(DMA1, DMA_CH1, &adc2_dma_single_data_parameter);
+
     dma_circulation_enable(DMA1, DMA_CH1);
     dma_channel_subperipheral_select(DMA1, DMA_CH1, DMA_SUBPERI2);
     dma_switch_buffer_mode_enable(DMA1, DMA_CH1, DISABLE);
+
     nvic_irq_enable(ADC_IRQn, 6, 0);
 
-[msd_can0_init]
+    /* user code [adc2_init local 1] begin */
+
+    /* user code [adc2_init local 1] end */
+}
+
+/*!
+    \brief      ADC2 deinitialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_adc2_deinit(void)
+{
+    /* user code [adc2_deinit local 0] begin */
+
+    /* user code [adc2_deinit local 0] end */
+    adc_deinit();
+
+    rcu_periph_clock_disable(RCU_ADC2);
+
+    dma_deinit(DMA1, DMA_CH1);
+
+    /* user code [adc2_deinit local 1] begin */
+
+    /* user code [adc2_deinit local 1] end */
+}
+
+/*!
+    \brief      CAN0 initialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_can0_init(void)
+{
+    /* user code [can0_init local 0] begin */
+
+    /* user code [can0_init local 0] end */
+
     can_parameter_struct can0_parameter;
+
     rcu_periph_clock_enable(RCU_CAN0);
+
     gpio_af_set(MCU_RKCAN_RX_A11_GPIO_PORT, GPIO_AF_9, MCU_RKCAN_RX_A11_PIN);
     gpio_mode_set(MCU_RKCAN_RX_A11_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_NONE, MCU_RKCAN_RX_A11_PIN);
     gpio_output_options_set(MCU_RKCAN_RX_A11_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_RKCAN_RX_A11_PIN);
+
     gpio_af_set(MCU_RKCAN_TX_A12_GPIO_PORT, GPIO_AF_9, MCU_RKCAN_TX_A12_PIN);
     gpio_mode_set(MCU_RKCAN_TX_A12_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_NONE, MCU_RKCAN_TX_A12_PIN);
     gpio_output_options_set(MCU_RKCAN_TX_A12_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_RKCAN_TX_A12_PIN);
+
     can_struct_para_init(CAN_INIT_STRUCT, &can0_parameter);
+
     can0_parameter.working_mode = CAN_NORMAL_MODE;
     can0_parameter.time_triggered = DISABLE;
     can0_parameter.auto_bus_off_recovery = DISABLE;
@@ -860,22 +1966,65 @@ ENET 通用 init 段不可达，实际初始化见附录B。
     can0_parameter.time_segment_1 = CAN_BT_BS1_3TQ;
     can0_parameter.time_segment_2 = CAN_BT_BS2_2TQ;
     can_init(CAN0, &can0_parameter);
+
     can1_filter_start_bank(14);
+
     nvic_irq_enable(CAN0_TX_IRQn, 6, 0);
     nvic_irq_enable(CAN0_RX0_IRQn, 6, 0);
     nvic_irq_enable(CAN0_RX1_IRQn, 6, 0);
     nvic_irq_enable(CAN0_EWMC_IRQn, 6, 0);
 
-[msd_can1_init]
+    /* user code [can0_init local 1] begin */
+
+    /* user code [can0_init local 1] end */
+}
+
+/*!
+    \brief      CAN0 deinitialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_can0_deinit(void)
+{
+    /* user code [can0_deinit local 0] begin */
+
+    /* user code [can0_deinit local 0] end */
+    can_deinit(CAN0);
+
+    rcu_periph_clock_disable(RCU_CAN0);
+
+    /* user code [can0_deinit local 1] begin */
+
+    /* user code [can0_deinit local 1] end */
+}
+
+/*!
+    \brief      CAN1 initialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_can1_init(void)
+{
+    /* user code [can1_init local 0] begin */
+
+    /* user code [can1_init local 0] end */
+
     can_parameter_struct can1_parameter;
+
     rcu_periph_clock_enable(RCU_CAN1);
+
     gpio_af_set(MCU_INTCAN_TX_B13_GPIO_PORT, GPIO_AF_9, MCU_INTCAN_TX_B13_PIN);
     gpio_mode_set(MCU_INTCAN_TX_B13_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_NONE, MCU_INTCAN_TX_B13_PIN);
     gpio_output_options_set(MCU_INTCAN_TX_B13_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_INTCAN_TX_B13_PIN);
+
     gpio_af_set(MCU_INTCAN_RX_B12_GPIO_PORT, GPIO_AF_9, MCU_INTCAN_RX_B12_PIN);
     gpio_mode_set(MCU_INTCAN_RX_B12_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_NONE, MCU_INTCAN_RX_B12_PIN);
     gpio_output_options_set(MCU_INTCAN_RX_B12_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_INTCAN_RX_B12_PIN);
+
     can_struct_para_init(CAN_INIT_STRUCT, &can1_parameter);
+
     can1_parameter.working_mode = CAN_NORMAL_MODE;
     can1_parameter.time_triggered = DISABLE;
     can1_parameter.auto_bus_off_recovery = DISABLE;
@@ -888,20 +2037,161 @@ ENET 通用 init 段不可达，实际初始化见附录B。
     can1_parameter.time_segment_1 = CAN_BT_BS1_3TQ;
     can1_parameter.time_segment_2 = CAN_BT_BS2_2TQ;
     can_init(CAN1, &can1_parameter);
+
     can1_filter_start_bank(14);
+
     nvic_irq_enable(CAN1_TX_IRQn, 6, 0);
     nvic_irq_enable(CAN1_RX0_IRQn, 6, 0);
     nvic_irq_enable(CAN1_RX1_IRQn, 6, 0);
     nvic_irq_enable(CAN1_EWMC_IRQn, 6, 0);
 
-[msd_i2c0_init]
+    /* user code [can1_init local 1] begin */
+
+    /* user code [can1_init local 1] end */
+}
+
+/*!
+    \brief      CAN1 deinitialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_can1_deinit(void)
+{
+    /* user code [can1_deinit local 0] begin */
+
+    /* user code [can1_deinit local 0] end */
+    can_deinit(CAN1);
+
+    rcu_periph_clock_disable(RCU_CAN1);
+
+    /* user code [can1_deinit local 1] begin */
+
+    /* user code [can1_deinit local 1] end */
+}
+
+/*!
+    \brief      ENET initialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_enet_init(void)
+{
+    /* user code [enet_init local 0] begin */
+
+    bsp_lan8720_reset();
+
+    /* user code [enet_init local 0] end */
+
+    rcu_periph_clock_enable(RCU_ENET);
+    rcu_periph_clock_enable(RCU_ENETTX);
+    rcu_periph_clock_enable(RCU_ENETRX);
+
+    gpio_af_set(GPIOA, GPIO_AF_11, GPIO_PIN_2);
+    gpio_mode_set(GPIOA, GPIO_MODE_AF, GPIO_PUPD_NONE, GPIO_PIN_2);
+    gpio_output_options_set(GPIOA, GPIO_OTYPE_PP, GPIO_OSPEED_MAX, GPIO_PIN_2);
+
+    gpio_af_set(GPIOC, GPIO_AF_11, GPIO_PIN_4);
+    gpio_mode_set(GPIOC, GPIO_MODE_AF, GPIO_PUPD_NONE, GPIO_PIN_4);
+    gpio_output_options_set(GPIOC, GPIO_OTYPE_PP, GPIO_OSPEED_MAX, GPIO_PIN_4);
+
+    gpio_af_set(GPIOA, GPIO_AF_11, GPIO_PIN_1);
+    gpio_mode_set(GPIOA, GPIO_MODE_AF, GPIO_PUPD_NONE, GPIO_PIN_1);
+    gpio_output_options_set(GPIOA, GPIO_OTYPE_PP, GPIO_OSPEED_MAX, GPIO_PIN_1);
+
+    gpio_af_set(GPIOG, GPIO_AF_11, GPIO_PIN_11);
+    gpio_mode_set(GPIOG, GPIO_MODE_AF, GPIO_PUPD_NONE, GPIO_PIN_11);
+    gpio_output_options_set(GPIOG, GPIO_OTYPE_PP, GPIO_OSPEED_MAX, GPIO_PIN_11);
+
+    gpio_af_set(GPIOC, GPIO_AF_11, GPIO_PIN_5);
+    gpio_mode_set(GPIOC, GPIO_MODE_AF, GPIO_PUPD_NONE, GPIO_PIN_5);
+    gpio_output_options_set(GPIOC, GPIO_OTYPE_PP, GPIO_OSPEED_MAX, GPIO_PIN_5);
+
+    gpio_af_set(GPIOA, GPIO_AF_11, GPIO_PIN_7);
+    gpio_mode_set(GPIOA, GPIO_MODE_AF, GPIO_PUPD_NONE, GPIO_PIN_7);
+    gpio_output_options_set(GPIOA, GPIO_OTYPE_PP, GPIO_OSPEED_MAX, GPIO_PIN_7);
+
+    gpio_af_set(GPIOG, GPIO_AF_11, GPIO_PIN_13);
+    gpio_mode_set(GPIOG, GPIO_MODE_AF, GPIO_PUPD_NONE, GPIO_PIN_13);
+    gpio_output_options_set(GPIOG, GPIO_OTYPE_PP, GPIO_OSPEED_MAX, GPIO_PIN_13);
+
+    gpio_af_set(GPIOC, GPIO_AF_11, GPIO_PIN_1);
+    gpio_mode_set(GPIOC, GPIO_MODE_AF, GPIO_PUPD_NONE, GPIO_PIN_1);
+    gpio_output_options_set(GPIOC, GPIO_OTYPE_PP, GPIO_OSPEED_MAX, GPIO_PIN_1);
+
+    gpio_af_set(GPIOG, GPIO_AF_11, GPIO_PIN_14);
+    gpio_mode_set(GPIOG, GPIO_MODE_AF, GPIO_PUPD_NONE, GPIO_PIN_14);
+    gpio_output_options_set(GPIOG, GPIO_OTYPE_PP, GPIO_OSPEED_MAX, GPIO_PIN_14);
+
+    syscfg_enet_phy_interface_config(SYSCFG_ENET_PHY_RMII);
+
+    enet_deinit();
+
+    if (ERROR == enet_software_reset())
+    {
+        while (1) {}
+    }
+
+    enet_init(ENET_100M_FULLDUPLEX, ENET_NO_AUTOCHECKSUM, ENET_BROADCAST_FRAMES_PASS);
+
+    enet_interrupt_enable(ENET_DMA_INT_NIE);
+    enet_interrupt_enable(ENET_DMA_INT_RIE);
+
+    nvic_irq_enable(ENET_IRQn, 5, 0);
+
+    /* user code [enet_init local 1] begin */
+
+    /* Receive IRQ is armed after the generated ethernetif creates its semaphore. */
+    enet_interrupt_disable(ENET_DMA_INT_NIE | ENET_DMA_INT_RIE);
+    NVIC_DisableIRQ(ENET_IRQn);
+
+    /* user code [enet_init local 1] end */
+}
+
+/*!
+    \brief      ENET deinitialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_enet_deinit(void)
+{
+    /* user code [enet_deinit local 0] begin */
+
+    /* user code [enet_deinit local 0] end */
+
+    rcu_periph_clock_disable(RCU_ENET);
+    rcu_periph_clock_disable(RCU_ENETTX);
+    rcu_periph_clock_disable(RCU_ENETRX);
+
+    /* user code [enet_deinit local 1] begin */
+
+    /* user code [enet_deinit local 1] end */
+}
+
+/*!
+    \brief      I2C0 initialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_i2c0_init(void)
+{
+    /* user code [i2c0_init local 0] begin */
+
+    /* user code [i2c0_init local 0] end */
+
     rcu_periph_clock_enable(RCU_I2C0);
+
     gpio_af_set(MCU_I2C1_SDA_B9_GPIO_PORT, GPIO_AF_4, MCU_I2C1_SDA_B9_PIN);
     gpio_mode_set(MCU_I2C1_SDA_B9_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_PULLUP, MCU_I2C1_SDA_B9_PIN);
     gpio_output_options_set(MCU_I2C1_SDA_B9_GPIO_PORT, GPIO_OTYPE_OD, GPIO_OSPEED_50MHZ, MCU_I2C1_SDA_B9_PIN);
+
     gpio_af_set(MCU_I2C1_SCL_B8_GPIO_PORT, GPIO_AF_4, MCU_I2C1_SCL_B8_PIN);
     gpio_mode_set(MCU_I2C1_SCL_B8_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_PULLUP, MCU_I2C1_SCL_B8_PIN);
     gpio_output_options_set(MCU_I2C1_SCL_B8_GPIO_PORT, GPIO_OTYPE_OD, GPIO_OSPEED_50MHZ, MCU_I2C1_SCL_B8_PIN);
+
     i2c_digital_noise_filter_config(I2C0, I2C_DF_DISABLE);
     i2c_analog_noise_filter_enable(I2C0);
     i2c_clock_config(I2C0, 100000, I2C_DTCY_2);
@@ -915,17 +2205,57 @@ ENET 通用 init 段不可达，实际初始化见附录B。
     i2c_sam_timeout_disable(I2C0);
     i2c_enable(I2C0);
     i2c_ack_config(I2C0, I2C_ACK_DISABLE);
+
     nvic_irq_enable(I2C0_EV_IRQn, 7, 0);
     nvic_irq_enable(I2C0_ER_IRQn, 7, 0);
 
-[msd_i2c1_init]
+    /* user code [i2c0_init local 1] begin */
+
+    /* user code [i2c0_init local 1] end */
+}
+
+/*!
+    \brief      I2C0 deinitialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_i2c0_deinit(void)
+{
+    /* user code [i2c0_deinit local 0] begin */
+
+    /* user code [i2c0_deinit local 0] end */
+    i2c_deinit(I2C0);
+
+    rcu_periph_clock_disable(RCU_I2C0);
+
+    /* user code [i2c0_deinit local 1] begin */
+
+    /* user code [i2c0_deinit local 1] end */
+}
+
+/*!
+    \brief      I2C1 initialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_i2c1_init(void)
+{
+    /* user code [i2c1_init local 0] begin */
+
+    /* user code [i2c1_init local 0] end */
+
     rcu_periph_clock_enable(RCU_I2C1);
+
     gpio_af_set(RTC_SCL_F1_GPIO_PORT, GPIO_AF_4, RTC_SCL_F1_PIN);
     gpio_mode_set(RTC_SCL_F1_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_PULLUP, RTC_SCL_F1_PIN);
     gpio_output_options_set(RTC_SCL_F1_GPIO_PORT, GPIO_OTYPE_OD, GPIO_OSPEED_50MHZ, RTC_SCL_F1_PIN);
+
     gpio_af_set(RTC_SDA_F0_GPIO_PORT, GPIO_AF_4, RTC_SDA_F0_PIN);
     gpio_mode_set(RTC_SDA_F0_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_PULLUP, RTC_SDA_F0_PIN);
     gpio_output_options_set(RTC_SDA_F0_GPIO_PORT, GPIO_OTYPE_OD, GPIO_OSPEED_50MHZ, RTC_SDA_F0_PIN);
+
     i2c_digital_noise_filter_config(I2C1, I2C_DF_DISABLE);
     i2c_analog_noise_filter_enable(I2C1);
     i2c_clock_config(I2C1, 100000, I2C_DTCY_2);
@@ -939,24 +2269,69 @@ ENET 通用 init 段不可达，实际初始化见附录B。
     i2c_sam_timeout_disable(I2C1);
     i2c_enable(I2C1);
     i2c_ack_config(I2C1, I2C_ACK_DISABLE);
+
     nvic_irq_enable(I2C1_ER_IRQn, 7, 0);
     nvic_irq_enable(I2C1_EV_IRQn, 7, 0);
 
-[msd_spi0_init]
+    /* user code [i2c1_init local 1] begin */
+
+    /* user code [i2c1_init local 1] end */
+}
+
+/*!
+    \brief      I2C1 deinitialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_i2c1_deinit(void)
+{
+    /* user code [i2c1_deinit local 0] begin */
+
+    /* user code [i2c1_deinit local 0] end */
+    i2c_deinit(I2C1);
+
+    rcu_periph_clock_disable(RCU_I2C1);
+
+    /* user code [i2c1_deinit local 1] begin */
+
+    /* user code [i2c1_deinit local 1] end */
+}
+
+/*!
+    \brief      SPI0 initialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_spi0_init(void)
+{
+    /* user code [spi0_init local 0] begin */
+
+    /* user code [spi0_init local 0] end */
+
     dma_single_data_parameter_struct spi0_rx_dma_single_data_parameter;
+
     dma_single_data_parameter_struct spi0_tx_dma_single_data_parameter;
+
     spi_parameter_struct spi0_parameter;
+
     rcu_periph_clock_enable(RCU_SPI0);
+
     gpio_af_set(GPIOB, GPIO_AF_5, GPIO_PIN_3);
     gpio_mode_set(GPIOB, GPIO_MODE_AF, GPIO_PUPD_NONE, GPIO_PIN_3);
     gpio_output_options_set(GPIOB, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, GPIO_PIN_3);
+
     gpio_af_set(GPIOB, GPIO_AF_5, GPIO_PIN_5);
     gpio_mode_set(GPIOB, GPIO_MODE_AF, GPIO_PUPD_NONE, GPIO_PIN_5);
     gpio_output_options_set(GPIOB, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, GPIO_PIN_5);
+
     gpio_af_set(GPIOB, GPIO_AF_5, GPIO_PIN_4);
     gpio_mode_set(GPIOB, GPIO_MODE_AF, GPIO_PUPD_NONE, GPIO_PIN_4);
     gpio_output_options_set(GPIOB, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, GPIO_PIN_4);
+
     spi_struct_para_init(&spi0_parameter);
+
     spi0_parameter.device_mode = SPI_MASTER;
     spi0_parameter.trans_mode = SPI_TRANSMODE_FULLDUPLEX;
     spi0_parameter.nss = SPI_NSS_SOFT;
@@ -965,10 +2340,15 @@ ENET 通用 init 段不可达，实际初始化见附录B。
     spi0_parameter.frame_size = SPI_FRAMESIZE_8BIT;
     spi0_parameter.prescale = SPI_PSC_2;
     spi_init(SPI0, &spi0_parameter);
+
     spi_nss_internal_low(SPI0);
+
     spi_crc_polynomial_set(SPI0, 0x0007);
+
     dma_single_data_para_struct_init(&spi0_rx_dma_single_data_parameter);
+
     dma_single_data_para_struct_init(&spi0_tx_dma_single_data_parameter);
+
     spi0_rx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
     spi0_rx_dma_single_data_parameter.memory0_addr = 0x00000000;
     spi0_rx_dma_single_data_parameter.periph_addr = 0x4001300C;
@@ -978,9 +2358,11 @@ ENET 通用 init 段不可达，实际初始化见附录B。
     spi0_rx_dma_single_data_parameter.number = 0;
     spi0_rx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
     dma_single_data_mode_init(DMA1, DMA_CH0, &spi0_rx_dma_single_data_parameter);
+
     dma_circulation_disable(DMA1, DMA_CH0);
     dma_channel_subperipheral_select(DMA1, DMA_CH0, DMA_SUBPERI3);
     dma_switch_buffer_mode_enable(DMA1, DMA_CH0, DISABLE);
+
     spi0_tx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
     spi0_tx_dma_single_data_parameter.memory0_addr = 0x00000000;
     spi0_tx_dma_single_data_parameter.periph_addr = 0x4001300C;
@@ -990,26 +2372,76 @@ ENET 通用 init 段不可达，实际初始化见附录B。
     spi0_tx_dma_single_data_parameter.number = 0;
     spi0_tx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
     dma_single_data_mode_init(DMA1, DMA_CH3, &spi0_tx_dma_single_data_parameter);
+
     dma_circulation_disable(DMA1, DMA_CH3);
     dma_channel_subperipheral_select(DMA1, DMA_CH3, DMA_SUBPERI3);
     dma_switch_buffer_mode_enable(DMA1, DMA_CH3, DISABLE);
+
     nvic_irq_enable(SPI0_IRQn, 6, 0);
 
-[msd_spi1_init]
+    /* user code [spi0_init local 1] begin */
+
+    /* user code [spi0_init local 1] end */
+}
+
+/*!
+    \brief      SPI0 deinitialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_spi0_deinit(void)
+{
+    /* user code [spi0_deinit local 0] begin */
+
+    /* user code [spi0_deinit local 0] end */
+    spi_i2s_deinit(SPI0);
+
+    rcu_periph_clock_disable(RCU_SPI0);
+
+    dma_deinit(DMA1, DMA_CH0);
+
+    dma_deinit(DMA1, DMA_CH3);
+
+    /* user code [spi0_deinit local 1] begin */
+
+    /* user code [spi0_deinit local 1] end */
+}
+
+/*!
+    \brief      SPI1 initialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_spi1_init(void)
+{
+    /* user code [spi1_init local 0] begin */
+
+    /* user code [spi1_init local 0] end */
+
     dma_single_data_parameter_struct spi1_rx_dma_single_data_parameter;
+
     dma_single_data_parameter_struct spi1_tx_dma_single_data_parameter;
+
     spi_parameter_struct spi1_parameter;
+
     rcu_periph_clock_enable(RCU_SPI1);
+
     gpio_af_set(MCU_SPI2_MISO_B14_GPIO_PORT, GPIO_AF_5, MCU_SPI2_MISO_B14_PIN);
     gpio_mode_set(MCU_SPI2_MISO_B14_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_NONE, MCU_SPI2_MISO_B14_PIN);
     gpio_output_options_set(MCU_SPI2_MISO_B14_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_SPI2_MISO_B14_PIN);
+
     gpio_af_set(MCU_SPI2_MOSI_B15_GPIO_PORT, GPIO_AF_5, MCU_SPI2_MOSI_B15_PIN);
     gpio_mode_set(MCU_SPI2_MOSI_B15_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_NONE, MCU_SPI2_MOSI_B15_PIN);
     gpio_output_options_set(MCU_SPI2_MOSI_B15_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_SPI2_MOSI_B15_PIN);
+
     gpio_af_set(MCU_SPI2_SCLK_B10_GPIO_PORT, GPIO_AF_5, MCU_SPI2_SCLK_B10_PIN);
     gpio_mode_set(MCU_SPI2_SCLK_B10_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_NONE, MCU_SPI2_SCLK_B10_PIN);
     gpio_output_options_set(MCU_SPI2_SCLK_B10_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_SPI2_SCLK_B10_PIN);
+
     spi_struct_para_init(&spi1_parameter);
+
     spi1_parameter.device_mode = SPI_MASTER;
     spi1_parameter.trans_mode = SPI_TRANSMODE_FULLDUPLEX;
     spi1_parameter.nss = SPI_NSS_SOFT;
@@ -1018,10 +2450,14 @@ ENET 通用 init 段不可达，实际初始化见附录B。
     spi1_parameter.frame_size = SPI_FRAMESIZE_8BIT;
     spi1_parameter.prescale = SPI_PSC_2;
     spi_init(SPI1, &spi1_parameter);
+
     spi_nss_internal_low(SPI1);
     spi_crc_polynomial_set(SPI1, 0x0007);
+
     dma_single_data_para_struct_init(&spi1_rx_dma_single_data_parameter);
+
     dma_single_data_para_struct_init(&spi1_tx_dma_single_data_parameter);
+
     spi1_rx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
     spi1_rx_dma_single_data_parameter.memory0_addr = 0x00000000;
     spi1_rx_dma_single_data_parameter.periph_addr = 0x4000380C;
@@ -1031,9 +2467,11 @@ ENET 通用 init 段不可达，实际初始化见附录B。
     spi1_rx_dma_single_data_parameter.number = 0;
     spi1_rx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
     dma_single_data_mode_init(DMA0, DMA_CH3, &spi1_rx_dma_single_data_parameter);
+
     dma_circulation_disable(DMA0, DMA_CH3);
     dma_channel_subperipheral_select(DMA0, DMA_CH3, DMA_SUBPERI0);
     dma_switch_buffer_mode_enable(DMA0, DMA_CH3, DISABLE);
+
     spi1_tx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
     spi1_tx_dma_single_data_parameter.memory0_addr = 0x00000000;
     spi1_tx_dma_single_data_parameter.periph_addr = 0x4000380C;
@@ -1043,26 +2481,76 @@ ENET 通用 init 段不可达，实际初始化见附录B。
     spi1_tx_dma_single_data_parameter.number = 0;
     spi1_tx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
     dma_single_data_mode_init(DMA0, DMA_CH4, &spi1_tx_dma_single_data_parameter);
+
     dma_circulation_disable(DMA0, DMA_CH4);
     dma_channel_subperipheral_select(DMA0, DMA_CH4, DMA_SUBPERI0);
     dma_switch_buffer_mode_enable(DMA0, DMA_CH4, DISABLE);
+
     nvic_irq_enable(SPI1_IRQn, 6, 0);
 
-[msd_spi2_init]
+    /* user code [spi1_init local 1] begin */
+
+    /* user code [spi1_init local 1] end */
+}
+
+/*!
+    \brief      SPI1 deinitialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_spi1_deinit(void)
+{
+    /* user code [spi1_deinit local 0] begin */
+
+    /* user code [spi1_deinit local 0] end */
+    spi_i2s_deinit(SPI1);
+
+    rcu_periph_clock_disable(RCU_SPI1);
+
+    dma_deinit(DMA0, DMA_CH3);
+
+    dma_deinit(DMA0, DMA_CH4);
+
+    /* user code [spi1_deinit local 1] begin */
+
+    /* user code [spi1_deinit local 1] end */
+}
+
+/*!
+    \brief      SPI2 initialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_spi2_init(void)
+{
+    /* user code [spi2_init local 0] begin */
+
+    /* user code [spi2_init local 0] end */
+
     dma_single_data_parameter_struct spi2_rx_dma_single_data_parameter;
+
     dma_single_data_parameter_struct spi2_tx_dma_single_data_parameter;
+
     spi_parameter_struct spi2_parameter;
+
     rcu_periph_clock_enable(RCU_SPI2);
+
     gpio_af_set(MCU_HV_SPI_MOSI_C12_GPIO_PORT, GPIO_AF_6, MCU_HV_SPI_MOSI_C12_PIN);
     gpio_mode_set(MCU_HV_SPI_MOSI_C12_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_NONE, MCU_HV_SPI_MOSI_C12_PIN);
     gpio_output_options_set(MCU_HV_SPI_MOSI_C12_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HV_SPI_MOSI_C12_PIN);
+
     gpio_af_set(MCU_HV_SPI_MISO_C11_GPIO_PORT, GPIO_AF_6, MCU_HV_SPI_MISO_C11_PIN);
     gpio_mode_set(MCU_HV_SPI_MISO_C11_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_NONE, MCU_HV_SPI_MISO_C11_PIN);
     gpio_output_options_set(MCU_HV_SPI_MISO_C11_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HV_SPI_MISO_C11_PIN);
+
     gpio_af_set(MCU_HV_SPI_SCLK_C10_GPIO_PORT, GPIO_AF_6, MCU_HV_SPI_SCLK_C10_PIN);
     gpio_mode_set(MCU_HV_SPI_SCLK_C10_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_NONE, MCU_HV_SPI_SCLK_C10_PIN);
     gpio_output_options_set(MCU_HV_SPI_SCLK_C10_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_HV_SPI_SCLK_C10_PIN);
+
     spi_struct_para_init(&spi2_parameter);
+
     spi2_parameter.device_mode = SPI_MASTER;
     spi2_parameter.trans_mode = SPI_TRANSMODE_FULLDUPLEX;
     spi2_parameter.nss = SPI_NSS_SOFT;
@@ -1071,10 +2559,14 @@ ENET 通用 init 段不可达，实际初始化见附录B。
     spi2_parameter.frame_size = SPI_FRAMESIZE_8BIT;
     spi2_parameter.prescale = SPI_PSC_2;
     spi_init(SPI2, &spi2_parameter);
+
     spi_nss_internal_low(SPI2);
     spi_crc_polynomial_set(SPI2, 0x0007);
+
     dma_single_data_para_struct_init(&spi2_rx_dma_single_data_parameter);
+
     dma_single_data_para_struct_init(&spi2_tx_dma_single_data_parameter);
+
     spi2_rx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
     spi2_rx_dma_single_data_parameter.memory0_addr = 0x00000000;
     spi2_rx_dma_single_data_parameter.periph_addr = 0x40003C0C;
@@ -1084,9 +2576,11 @@ ENET 通用 init 段不可达，实际初始化见附录B。
     spi2_rx_dma_single_data_parameter.number = 0;
     spi2_rx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
     dma_single_data_mode_init(DMA0, DMA_CH0, &spi2_rx_dma_single_data_parameter);
+
     dma_circulation_disable(DMA0, DMA_CH0);
     dma_channel_subperipheral_select(DMA0, DMA_CH0, DMA_SUBPERI0);
     dma_switch_buffer_mode_enable(DMA0, DMA_CH0, DISABLE);
+
     spi2_tx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
     spi2_tx_dma_single_data_parameter.memory0_addr = 0x00000000;
     spi2_tx_dma_single_data_parameter.periph_addr = 0x40003C0C;
@@ -1096,21 +2590,68 @@ ENET 通用 init 段不可达，实际初始化见附录B。
     spi2_tx_dma_single_data_parameter.number = 0;
     spi2_tx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
     dma_single_data_mode_init(DMA0, DMA_CH7, &spi2_tx_dma_single_data_parameter);
+
     dma_circulation_disable(DMA0, DMA_CH7);
     dma_channel_subperipheral_select(DMA0, DMA_CH7, DMA_SUBPERI0);
     dma_switch_buffer_mode_enable(DMA0, DMA_CH7, DISABLE);
+
     nvic_irq_enable(SPI2_IRQn, 6, 0);
 
-[msd_usart0_init]
+    /* user code [spi2_init local 1] begin */
+
+    /* user code [spi2_init local 1] end */
+}
+
+/*!
+    \brief      SPI2 deinitialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_spi2_deinit(void)
+{
+    /* user code [spi2_deinit local 0] begin */
+
+    /* user code [spi2_deinit local 0] end */
+    spi_i2s_deinit(SPI2);
+
+    rcu_periph_clock_disable(RCU_SPI2);
+
+    dma_deinit(DMA0, DMA_CH0);
+
+    dma_deinit(DMA0, DMA_CH7);
+
+    /* user code [spi2_deinit local 1] begin */
+
+    /* user code [spi2_deinit local 1] end */
+}
+
+/*!
+    \brief      USART0 initialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_usart0_init(void)
+{
+    /* user code [usart0_init local 0] begin */
+
+    /* user code [usart0_init local 0] end */
+
     dma_single_data_parameter_struct usart0_rx_dma_single_data_parameter;
+
     dma_single_data_parameter_struct usart0_tx_dma_single_data_parameter;
+
     rcu_periph_clock_enable(RCU_USART0);
+
     gpio_af_set(MCU_AFE_RX_B7_GPIO_PORT, GPIO_AF_7, MCU_AFE_RX_B7_PIN);
     gpio_mode_set(MCU_AFE_RX_B7_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_NONE, MCU_AFE_RX_B7_PIN);
     gpio_output_options_set(MCU_AFE_RX_B7_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_AFE_RX_B7_PIN);
+
     gpio_af_set(MCU_AFE_TX_B6_GPIO_PORT, GPIO_AF_7, MCU_AFE_TX_B6_PIN);
     gpio_mode_set(MCU_AFE_TX_B6_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_NONE, MCU_AFE_TX_B6_PIN);
     gpio_output_options_set(MCU_AFE_TX_B6_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, MCU_AFE_TX_B6_PIN);
+
     usart_baudrate_set(USART0, 115200);
     usart_word_length_set(USART0, USART_WL_8BIT);
     usart_parity_config(USART0, USART_PM_NONE);
@@ -1135,8 +2676,11 @@ ENET 通用 init 段不可达，实际初始化见附录B。
     usart_invert_config(USART0, USART_RXPIN_DISABLE);
     usart_invert_config(USART0, USART_DINV_DISABLE);
     usart_enable(USART0);
+
     dma_single_data_para_struct_init(&usart0_rx_dma_single_data_parameter);
+
     dma_single_data_para_struct_init(&usart0_tx_dma_single_data_parameter);
+
     usart0_rx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
     usart0_rx_dma_single_data_parameter.memory0_addr = 0x00000000;
     usart0_rx_dma_single_data_parameter.periph_addr = 0x40011004;
@@ -1146,9 +2690,11 @@ ENET 通用 init 段不可达，实际初始化见附录B。
     usart0_rx_dma_single_data_parameter.number = 0;
     usart0_rx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
     dma_single_data_mode_init(DMA1, DMA_CH2, &usart0_rx_dma_single_data_parameter);
+
     dma_circulation_disable(DMA1, DMA_CH2);
     dma_channel_subperipheral_select(DMA1, DMA_CH2, DMA_SUBPERI4);
     dma_switch_buffer_mode_enable(DMA1, DMA_CH2, DISABLE);
+
     usart0_tx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
     usart0_tx_dma_single_data_parameter.memory0_addr = 0x00000000;
     usart0_tx_dma_single_data_parameter.periph_addr = 0x40011004;
@@ -1158,21 +2704,68 @@ ENET 通用 init 段不可达，实际初始化见附录B。
     usart0_tx_dma_single_data_parameter.number = 0;
     usart0_tx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
     dma_single_data_mode_init(DMA1, DMA_CH7, &usart0_tx_dma_single_data_parameter);
+
     dma_circulation_disable(DMA1, DMA_CH7);
     dma_channel_subperipheral_select(DMA1, DMA_CH7, DMA_SUBPERI4);
     dma_switch_buffer_mode_enable(DMA1, DMA_CH7, DISABLE);
+
     nvic_irq_enable(USART0_IRQn, 6, 0);
 
-[msd_usart1_init]
+    /* user code [usart0_init local 1] begin */
+
+    /* user code [usart0_init local 1] end */
+}
+
+/*!
+    \brief      USART0 deinitialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_usart0_deinit(void)
+{
+    /* user code [usart0_deinit local 0] begin */
+
+    /* user code [usart0_deinit local 0] end */
+    usart_deinit(USART0);
+
+    rcu_periph_clock_disable(RCU_USART0);
+
+    dma_deinit(DMA1, DMA_CH2);
+
+    dma_deinit(DMA1, DMA_CH7);
+
+    /* user code [usart0_deinit local 1] begin */
+
+    /* user code [usart0_deinit local 1] end */
+}
+
+/*!
+    \brief      USART1 initialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_usart1_init(void)
+{
+    /* user code [usart1_init local 0] begin */
+
+    /* user code [usart1_init local 0] end */
+
     dma_single_data_parameter_struct usart1_rx_dma_single_data_parameter;
+
     dma_single_data_parameter_struct usart1_tx_dma_single_data_parameter;
+
     rcu_periph_clock_enable(RCU_USART1);
+
     gpio_af_set(INTRS485_TX_D5_GPIO_PORT, GPIO_AF_7, INTRS485_TX_D5_PIN);
     gpio_mode_set(INTRS485_TX_D5_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_NONE, INTRS485_TX_D5_PIN);
     gpio_output_options_set(INTRS485_TX_D5_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, INTRS485_TX_D5_PIN);
+
     gpio_af_set(INTRS485_RX_D6_GPIO_PORT, GPIO_AF_7, INTRS485_RX_D6_PIN);
     gpio_mode_set(INTRS485_RX_D6_GPIO_PORT, GPIO_MODE_AF, GPIO_PUPD_NONE, INTRS485_RX_D6_PIN);
     gpio_output_options_set(INTRS485_RX_D6_GPIO_PORT, GPIO_OTYPE_PP, GPIO_OSPEED_50MHZ, INTRS485_RX_D6_PIN);
+
     usart_baudrate_set(USART1, 115200);
     usart_word_length_set(USART1, USART_WL_8BIT);
     usart_parity_config(USART1, USART_PM_NONE);
@@ -1197,8 +2790,11 @@ ENET 通用 init 段不可达，实际初始化见附录B。
     usart_invert_config(USART1, USART_RXPIN_DISABLE);
     usart_invert_config(USART1, USART_DINV_DISABLE);
     usart_enable(USART1);
+
     dma_single_data_para_struct_init(&usart1_rx_dma_single_data_parameter);
+
     dma_single_data_para_struct_init(&usart1_tx_dma_single_data_parameter);
+
     usart1_rx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
     usart1_rx_dma_single_data_parameter.memory0_addr = 0x00000000;
     usart1_rx_dma_single_data_parameter.periph_addr = 0x40004404;
@@ -1208,9 +2804,11 @@ ENET 通用 init 段不可达，实际初始化见附录B。
     usart1_rx_dma_single_data_parameter.number = 0;
     usart1_rx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
     dma_single_data_mode_init(DMA0, DMA_CH5, &usart1_rx_dma_single_data_parameter);
+
     dma_circulation_disable(DMA0, DMA_CH5);
     dma_channel_subperipheral_select(DMA0, DMA_CH5, DMA_SUBPERI4);
     dma_switch_buffer_mode_enable(DMA0, DMA_CH5, DISABLE);
+
     usart1_tx_dma_single_data_parameter.periph_inc = DMA_PERIPH_INCREASE_DISABLE;
     usart1_tx_dma_single_data_parameter.memory0_addr = 0x00000000;
     usart1_tx_dma_single_data_parameter.periph_addr = 0x40004404;
@@ -1220,119 +2818,121 @@ ENET 通用 init 段不可达，实际初始化见附录B。
     usart1_tx_dma_single_data_parameter.number = 0;
     usart1_tx_dma_single_data_parameter.priority = DMA_PRIORITY_MEDIUM;
     dma_single_data_mode_init(DMA0, DMA_CH6, &usart1_tx_dma_single_data_parameter);
+
     dma_circulation_disable(DMA0, DMA_CH6);
     dma_channel_subperipheral_select(DMA0, DMA_CH6, DMA_SUBPERI4);
     dma_switch_buffer_mode_enable(DMA0, DMA_CH6, DISABLE);
+
     nvic_irq_enable(USART1_IRQn, 6, 0);
 
-附录B：实际 BSP ENET 配置和网络/RTOS覆盖参数
-[bsp_enet_mac_config]
-    uint32_t reg_value = 0U;
-    reg_value = ENET_MAC_CFG;
-    reg_value &= MAC_CFG_MASK;
-    reg_value |= ENET_WATCHDOG_ENABLE | ENET_JABBER_ENABLE | ENET_INTERFRAMEGAP_96BIT \
-                 | ENET_SPEEDMODE_10M | ENET_MODE_HALFDUPLEX | ENET_LOOPBACKMODE_DISABLE \
-                 | ENET_CARRIERSENSE_DISABLE | ENET_RECEIVEOWN_ENABLE \
-                 | ENET_RETRYTRANSMISSION_ENABLE | ENET_BACKOFFLIMIT_10 \
-                 | ENET_DEFERRALCHECK_DISABLE \
-                 | ENET_TYPEFRAME_CRC_DROP_DISABLE \
-                 | ENET_AUTO_PADCRC_DROP_DISABLE \
-                 | ENET_CHECKSUMOFFLOAD_DISABLE;
-    ENET_MAC_CFG = reg_value & ~(ENET_MAC_CFG_SPD | ENET_MAC_CFG_DPM | ENET_MAC_CFG_LBM);
-    ENET_MAC_FRMF = ENET_SRC_FILTER_DISABLE | ENET_DEST_FILTER_INVERSE_DISABLE \
-                    | ENET_MULTICAST_FILTER_PERFECT | ENET_UNICAST_FILTER_PERFECT \
-                    | ENET_PCFRM_PREVENT_ALL | ENET_BROADCASTFRAMES_ENABLE \
-                    | ENET_PROMISCUOUS_DISABLE | ENET_RX_FILTER_ENABLE;
-    ENET_MAC_HLH = 0x0U;
-    ENET_MAC_HLL = 0x0U;
-    reg_value = ENET_MAC_FCTL;
-    reg_value &= MAC_FCTL_MASK;
-    reg_value |= MAC_FCTL_PTM(0) | ENET_ZERO_QUANTA_PAUSE_DISABLE \
-                 | ENET_PAUSETIME_MINUS4 | ENET_UNIQUE_PAUSEDETECT \
-                 | ENET_RX_FLOWCONTROL_DISABLE | ENET_TX_FLOWCONTROL_DISABLE;
-    ENET_MAC_FCTL = reg_value;
-    ENET_MAC_VLT = ENET_VLANTAGCOMPARISON_16BIT | MAC_VLT_VLTI(0);
-    ENET_MAC_INTMSK |= ENET_MAC_INTMSK_TMSTIM | ENET_MAC_INTMSK_WUMIM;
-    ENET_MSC_RINTMSK |= ENET_MSC_RINTMSK_RFAEIM | ENET_MSC_RINTMSK_RFCEIM \
-                        | ENET_MSC_RINTMSK_RGUFIM;
-    ENET_MSC_TINTMSK |= ENET_MSC_TINTMSK_TGFIM | ENET_MSC_TINTMSK_TGFMSCIM \
-                        | ENET_MSC_TINTMSK_TGFSCIM;
-    reg_value = ENET_DMA_CTL;
-    reg_value &= DMA_CTL_MASK;
-    reg_value |= ENET_TCPIP_CKSUMERROR_DROP | ENET_RX_MODE_STOREFORWARD \
-                 | ENET_FLUSH_RXFRAME_ENABLE | ENET_TX_MODE_STOREFORWARD \
-                 | ENET_TX_THRESHOLD_64BYTES | ENET_RX_THRESHOLD_64BYTES \
-                 | ENET_SECONDFRAME_OPT_DISABLE;
-    ENET_DMA_CTL = reg_value;
-    reg_value = ENET_ADDRESS_ALIGN_ENABLE | ENET_ARBITRATION_RXTX_2_1 \
-                | ENET_RXDP_32BEAT | ENET_PGBL_32BEAT | ENET_RXTX_DIFFERENT_PGBL \
-                | ENET_FIXED_BURST_ENABLE | ENET_MIXED_BURST_DISABLE \
-                | ENET_NORMAL_DESCRIPTOR;
-    ENET_DMA_BCTL = reg_value;
+    /* user code [usart1_init local 1] begin */
 
-[src/app/app_net_config.h]
-#ifndef APP_NET_CONFIG_H
-#define APP_NET_CONFIG_H
-#define BOARD_MAC_ADDR0   0x0
-#define BOARD_MAC_ADDR1   0x0
-#define BOARD_MAC_ADDR2   0x0
-#define BOARD_MAC_ADDR3   0x0
-#define BOARD_MAC_ADDR4   0x0
-#define BOARD_MAC_ADDR5   0x0
-#define BOARD_IP_ADDR0   172
-#define BOARD_IP_ADDR1   30
-#define BOARD_IP_ADDR2   1
-#define BOARD_IP_ADDR3   154
-#define BOARD_NETMASK_ADDR0   255
-#define BOARD_NETMASK_ADDR1   255
-#define BOARD_NETMASK_ADDR2   0
-#define BOARD_NETMASK_ADDR3   0
-#define BOARD_GW_ADDR0   10
-#define BOARD_GW_ADDR1   50
-#define BOARD_GW_ADDR2   3
-#define BOARD_GW_ADDR3   1
-#endif
+    /* user code [usart1_init local 1] end */
+}
 
-[src/app/app_freertos_config.h]
-#ifndef APP_FREERTOS_CONFIG_H
-#define APP_FREERTOS_CONFIG_H
-#undef configTOTAL_HEAP_SIZE
-#define configTOTAL_HEAP_SIZE ((size_t)(12U * 1024U))
-#endif
+/*!
+    \brief      USART1 deinitialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_usart1_deinit(void)
+{
+    /* user code [usart1_deinit local 0] begin */
 
-[src/app/app_lwip_options.h]
-#ifndef APP_LWIP_OPTIONS_H
-#define APP_LWIP_OPTIONS_H
-#undef SYS_LIGHTWEIGHT_PROT
-#define SYS_LIGHTWEIGHT_PROT 1
-#undef TCPIP_THREAD_STACKSIZE
-#define TCPIP_THREAD_STACKSIZE 2048
-#undef CHECKSUM_BY_HARDWARE
-#undef CHECKSUM_GEN_IP
-#undef CHECKSUM_GEN_UDP
-#undef CHECKSUM_GEN_TCP
-#undef CHECKSUM_GEN_ICMP
-#undef CHECKSUM_CHECK_IP
-#undef CHECKSUM_CHECK_UDP
-#undef CHECKSUM_CHECK_TCP
-#endif
+    /* user code [usart1_deinit local 0] end */
+    usart_deinit(USART1);
 
-[FREERTOS/Inc/FreeRTOSConfig.h]
+    rcu_periph_clock_disable(RCU_USART1);
+
+    dma_deinit(DMA0, DMA_CH5);
+
+    dma_deinit(DMA0, DMA_CH6);
+
+    /* user code [usart1_deinit local 1] begin */
+
+    /* user code [usart1_deinit local 1] end */
+}
+
+/* user code [Public Functions Implementations] begin */
+
+/* user code [Public Functions Implementations] end */
+
+/* user code [Private Functions Implementations] begin */
+
+/* user code [Private Functions Implementations] end */
+
+八、当前FreeRTOS配置
+/*
+ * FREERTOS Kernel V11.1.0
+ * Copyright (C) 2021 Amazon.com, Inc. or its affiliates. All Rights Reserved.
+ *
+ * SPDX-License-Identifier: MIT
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy of
+ * this software and associated documentation files (the "Software"), to deal in
+ * the Software without restriction, including without limitation the rights to
+ * use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+ * the Software, and to permit persons to whom the Software is furnished to do so,
+ * subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+ * FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+ * COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+ * IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+ * CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ *
+ * https://www.FREERTOS.org
+ * https://github.com/FREERTOS
+ *
+ */
+
+/*******************************************************************************
+ * This file provides an example FREERTOSConfig.h header file, inclusive of an
+ * abbreviated explanation of each configuration item.  Online and reference
+ * documentation provides more information.
+ * https://www.freertos.org/a00110.html
+ *
+ * Constant values enclosed in square brackets ('[' and ']') must be completed
+ * before this file will build.
+ *
+ * Use the FREERTOSConfig.h supplied with the RTOS port in use rather than this
+ * generic file, if one is available.
+ ******************************************************************************/
+
 #ifndef FREERTOS_CONFIG_H
 #define FREERTOS_CONFIG_H
+
+/* External Includes*/
 #if  defined(__ICCARM__) || defined(__CC_ARM) || defined(__TASKING__) || defined(__GNUC__)
 #include <stdint.h>
 extern uint32_t SystemCoreClock;
 #endif
+/* user code [External Includes] begin */
+
+/* user code [External Includes] end */
+
+/* Private Type Definitions */
+/* user code [Private Type Definitions] begin */
+
+/* user code [Private Type Definitions] end */
+
+/* Shared Macros */
+/* Cortex M33 port configuration. */
 #define configENABLE_MPU                              (0U)
 #define configENABLE_FPU                              (1U)
 #define configENABLE_TRUSTZONE                        (0U)
+
 #define configUSE_PREEMPTION                          (1U)
 #define configSUPPORT_STATIC_ALLOCATION               (0U)
 #define configSUPPORT_DYNAMIC_ALLOCATION              (1U)
 #define configCPU_CLOCK_HZ                            ((unsigned long)SystemCoreClock)
 #define configTICK_RATE_HZ                            ((TickType_t)1000)
-#define configTOTAL_HEAP_SIZE                         ((size_t)4096)
+#define configTOTAL_HEAP_SIZE                         ((size_t)12288)
 #define configMAX_PRIORITIES                          (8U)
 #define configMAX_TASK_NAME_LEN                       (16U)
 #define configMINIMAL_STACK_SIZE                      ((uint16_t)130)
@@ -1344,25 +2944,45 @@ extern uint32_t SystemCoreClock;
 #define configUSE_COUNTING_SEMAPHORES                 (1U)
 #define configUSE_PORT_OPTIMISED_TASK_SELECTION       (0U)
 #define configUSE_APPLICATION_TASK_TAG                (0U)
+
+/* Scheduling behaviour related definitions. */
 #define configUSE_PORT_OPTIMISED_TASK_SELECTION       (0U)
 #define configUSE_TICKLESS_IDLE                       (0U)
 #define configENABLE_BACKWARD_COMPATIBILITY           (1U)
 #define configUSE_MINI_LIST_ITEM                      (1U)
+
+/* configMESSAGE_BUFFER_LENGTH_TYPE sets the type used to store the length of
+ * each message written to a FREERTOS message buffer (the length is also written to
+ * the message buffer.)  Defaults to size_t if left undefined - but that may waste
+ * space if messages never go above a length that could be held in a uint8_t. */
 #define configMESSAGE_BUFFER_LENGTH_TYPE              size_t
+
+/* Co-routine related definitions. */
 #define configUSE_CO_ROUTINES                         (0U)
 #define configMAX_CO_ROUTINE_PRIORITIES               (2U)
+
+/* Software timer related definitions. */
 #define configUSE_TIMERS                              (1U)
  #define configTIMER_TASK_PRIORITY                    (2U)
  #define configTIMER_TASK_STACK_DEPTH                 (128U)
  #define configTIMER_QUEUE_LENGTH                     (10U)
+
+/* Hook and callback function related definitions. */
 #define configUSE_IDLE_HOOK                           (0U)
 #define configUSE_TICK_HOOK                           (0U)
 #define configUSE_MALLOC_FAILED_HOOK                  (0U)
 #define configUSE_DAEMON_TASK_STARTUP_HOOK            (0U)
 #define configCHECK_FOR_STACK_OVERFLOW                (0U)
+
+
+/* Run time and task stats gathering related definitions. */
 #define configGENERATE_RUN_TIME_STATS                 (0U)
 #define configUSE_STATS_FORMATTING_FUNCTIONS          (0U)
 #define configUSE_TRACE_FACILITY                      (1U)
+
+
+/* Set the following INCLUDE_* constants to 1 to incldue the named API function,
+ * or 0 to exclude the named API function. */
 #define INCLUDE_vTaskPrioritySet                      (1U)
 #define INCLUDE_uxTaskPriorityGet                     (1U)
 #define INCLUDE_vTaskDelete                           (1U)
@@ -1381,69 +3001,242 @@ extern uint32_t SystemCoreClock;
 #define INCLUDE_xTaskAbortDelay                       (0U)
 #define INCLUDE_xTaskGetHandle                        (0U)
 #define INCLUDE_xTaskResumeFromISR                    (1U)
+
+/* Cortex-M specific definitions */
 #ifdef __NVIC_PRIO_BITS
+    /* __NVIC_PRIO_BITS will be specified when CMSIS is being used. */
     #define configPRIO_BITS                           __NVIC_PRIO_BITS
 #else
-    #define configPRIO_BITS                           (4U)
-#endif
-#define configLIBRARY_LOWEST_INTERRUPT_PRIORITY       (15U)
-#define configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY  (5U)
-#define configKERNEL_INTERRUPT_PRIORITY 		      (configLIBRARY_LOWEST_INTERRUPT_PRIORITY << (8 - configPRIO_BITS))
-#define configMAX_SYSCALL_INTERRUPT_PRIORITY 	      (configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY << (8 - configPRIO_BITS))
-#define configASSERT( x )                             if ((x) == 0) {taskDISABLE_INTERRUPTS(); for( ;; );}
-#define vPortSVCHandler                               SVC_Handler
-#define xPortPendSVHandler                            PendSV_Handler
-#include "../../src/app/app_freertos_config.h"
+    #define configPRIO_BITS                           (4U)        /* 15 priority levels */
 #endif
 
-[LWIP/Inc/lwipopts.h]
+/* The lowest interrupt priority that can be used in a call to a "set priority"
+function. */
+#define configLIBRARY_LOWEST_INTERRUPT_PRIORITY       (15U)
+
+/* The highest interrupt priority that can be used by any interrupt service
+routine that makes calls to interrupt safe FREERTOS API functions.  DO NOT CALL
+INTERRUPT SAFE FREERTOS API FUNCTIONS FROM ANY INTERRUPT THAT HAS A HIGHER
+PRIORITY THAN THIS! (higher priorities are lower numeric values.) */
+#define configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY  (5U)
+
+/* Interrupt priorities used by the kernel port layer itself.  These are generic
+to all Cortex-M ports, and do not rely on any particular library functions. */
+#define configKERNEL_INTERRUPT_PRIORITY 		      (configLIBRARY_LOWEST_INTERRUPT_PRIORITY << (8 - configPRIO_BITS))
+/* !!!! configMAX_SYSCALL_INTERRUPT_PRIORITY must not be set to zero !!!!
+See http://www.FREERTOS.org/RTOS-Cortex-M3-M4.html. */
+#define configMAX_SYSCALL_INTERRUPT_PRIORITY 	      (configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY << (8 - configPRIO_BITS))
+
+/* Normal assert() semantics without relying on the provision of an assert.h header file. */
+#define configASSERT( x )                             if ((x) == 0) {taskDISABLE_INTERRUPTS(); for( ;; );}
+
+/* Definitions that map the FREERTOS port interrupt handlers to their CMSIS
+standard names. */
+#define vPortSVCHandler                               SVC_Handler
+#define xPortPendSVHandler                            PendSV_Handler
+
+/* user code [Shared Macros] begin */
+
+
+
+/* user code [Shared Macros] end */
+
+/* External Constants  */
+/* user code [External Constants] begin */
+
+/* user code [External Constants] end */
+
+/* External Variables */
+/* user code [External Variables] begin */
+
+/* user code [External Variables] end */
+
+/* user code [Public Functions] begin */
+
+/* user code [Public Functions] end */
+
+#endif /* FREERTOS_CONFIG_H */
+
+九、当前lwIP配置
+/*!
+    \file    lwipopts.h
+    \brief   LwIP options configuration
+
+    \version 2025-10-15, V1.0.0, firmware for GD32F5xx
+*/
+
+/*
+    Copyright (c) 2025, GigaDevice Semiconductor Inc.
+
+    Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+    1. Redistributions of source code must retain the above copyright notice, this
+       list of conditions and the following disclaimer.
+    2. Redistributions in binary form must reproduce the above copyright notice,
+       this list of conditions and the following disclaimer in the documentation
+       and/or other materials provided with the distribution.
+    3. Neither the name of the copyright holder nor the names of its contributors
+       may be used to endorse or promote products derived from this software without
+       specific prior written permission.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT,
+INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT
+NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY
+OF SUCH DAMAGE.
+*/
+
 #ifndef LWIPOPTS_H
 #define LWIPOPTS_H
+
+/* External Includes*/
 #include "FreeRTOSConfig.h"
+/* user code [External Includes] begin */
+
+/* user code [External Includes] end */
+
+/* Private Type Definitions */
+/* user code [Private Type Definitions] begin */
+
+/* user code [Private Type Definitions] end */
+
+/* Shared Macros */
+
+/* NO_SYS==1: provides VERY minimal functionality.Otherwise, use lwIP facilities */
 #define NO_SYS                            0
+
+/* SYS_LIGHTWEIGHT_PROT==1: if you want inter-task protection
+   for certain critical regions during buffer allocation,
+   deallocation and memory allocation and deallocation */
 #define SYS_LIGHTWEIGHT_PROT              0
+
+/*  memory parameter  */
+/* should be set to the alignment of the CPU for which lwIP is compiled.
+   4 byte alignment -> define MEM_ALIGNMENT to 4, 2 byte alignment -> define MEM_ALIGNMENT to 2 */
 #define MEM_ALIGNMENT                     4
+
+/* the size of the heap memory, if the application will send a lot of data
+   that needs to be copied, this should be set high */
 #define MEM_SIZE                          15360
+
+/* memory map parameter */
+/* the number of memp struct pbufs. If the application sends a lot of data
+   out of ROM (or other static memory), this should be set high */
 #define MEMP_NUM_PBUF                     10
+
+/* the number of struct netbufs */
 #define MEMP_NUM_NETBUF                   8
+/* the number of simulateously active timeouts */
 #define MEMP_NUM_SYS_TIMEOUT              10
+/* the number of UDP protocol control blocks, one per active UDP "connection */
 #define MEMP_NUM_UDP_PCB                  6
+
+/* the number of simulatenously active TCP connections */
 #define MEMP_NUM_TCP_PCB                  10
+/* the number of simultaneously queued TCP segments */
 #define MEMP_NUM_TCP_SEG                  12
+/* the number of listening TCP connections */
 #define MEMP_NUM_TCP_PCB_LISTEN           6
+
+/* Pbuf options */
+/* the number of buffers in the pbuf pool */
 #define PBUF_POOL_SIZE                    10
+/* the size of each pbuf in the pbuf pool */
 #define PBUF_POOL_BUFSIZE                 1500
-#define LWIP_DHCP                         1
+
+/* Enable some protocols to test them */
+/* define to 0 if you do not want DHCP configuration of interfaces. */
+#define LWIP_DHCP                         0
+
 #define LWIP_ICMP                         1
 #define LWIP_TCP                          1
 #define LWIP_UDP                          1
 #define LWIP_DNS                          0
+
+/* set to 1 to enable ACD module */
 #define LWIP_ACD                          0
+
+/* set to 1 to perform address conflict detection on the dhcp address */
 #define LWIP_DHCP_DOES_ACD_CHECK          0
+
+/* tcp paramter */
+/* The maximum number of network segments that an IP packet can pass through before being discarded by the router */
 #define TCP_TTL                           255
+
+/* controls if TCP should queue segments that arrive out of order,
+   Define to 0 if your device is low on memory. */
 #define TCP_QUEUE_OOSEQ                   0
+/* TCP Maximum segment size, TCP_MSS = (Ethernet MTU - IP header size - TCP header size) */
 #define TCP_MSS                           1460
+
+/* TCP sender buffer space (bytes) */
 #define TCP_SND_BUF                       2920
+
+/* TCP receive window */
 #define TCP_WND                           2920
+
+/* TCP sender buffer space (pbufs), this must be at least as much as (2 * TCP_SND_BUF/TCP_MSS) for things to work */
 #define TCP_SND_QUEUELEN                  12
+
 #define LWIP_NETIF_STATUS_CALLBACK        1
+
+/* udp parameter */
+/* The maximum number of network segments that an UDP packet can pass through before being discarded by the router */
 #define UDP_TTL                           255
+
+/* statistics options */
 #define LWIP_STATS                        0
+
+/* Lwip debug options */
 #define LWIP_DEBUG                        1
+
+/* sequential layer options */
+/* set to 0 to disable netconn API (require to use api_lib.c) */
 #define LWIP_NETCONN                      0
-#define LWIP_TCPIP_CORE_LOCKING           0
+
+
+#define LWIP_TCPIP_CORE_LOCKING           1
+
+/* socket options */
+/* set to 1 to enable socket API (require to use sockets.c) */
 #define LWIP_SOCKET                       0
+/* set to 1 to enable receive timeout for sockets/netconns and SO_RCVTIMEO processing */
 #define LWIP_SO_RCVTIMEO                  1
-#define CHECKSUM_BY_HARDWARE
-#define CHECKSUM_GEN_IP                   0
-#define CHECKSUM_GEN_UDP                  0
-#define CHECKSUM_GEN_TCP                  0
-#define CHECKSUM_CHECK_IP                 0
-#define CHECKSUM_CHECK_UDP                0
-#define CHECKSUM_CHECK_TCP                0
-#define CHECKSUM_GEN_ICMP                 0
+
+/* CHECKSUM_GEN_IP==1: generate checksums in software for outgoing IP packets.*/
+#define CHECKSUM_GEN_IP                   1
+
+/* CHECKSUM_GEN_UDP==1: generate checksums in software for outgoing UDP packets.*/
+#define CHECKSUM_GEN_UDP                  1
+
+/* CHECKSUM_GEN_TCP==1: generate checksums in software for outgoing TCP packets.*/
+#define CHECKSUM_GEN_TCP                  1
+
+/* CHECKSUM_CHECK_IP==1: check checksums in software for incoming IP packets.*/
+#define CHECKSUM_CHECK_IP                 1
+
+/* CHECKSUM_CHECK_UDP==1: check checksums in software for incoming UDP packets.*/
+#define CHECKSUM_CHECK_UDP                1
+
+/* CHECKSUM_CHECK_TCP==1: check checksums in software for incoming TCP packets.*/
+#define CHECKSUM_CHECK_TCP                1
+
+/* CHECKSUM_GEN_ICMP==1: check checksums in software for incoming ICMP packets.*/
+#define CHECKSUM_GEN_ICMP                 1
+
+/*
+   ------------------------------------------------
+   ---------- FreeRTOS options Function -----------
+   ------------------------------------------------
+*/
 #define TCPIP_THREAD_NAME                 "TCP/IP"
-#define TCPIP_THREAD_STACKSIZE            1000
+#define TCPIP_THREAD_STACKSIZE            2048
 #define TCPIP_MBOX_SIZE                   5
 #define DEFAULT_THREAD_STACKSIZE          500
 #define TCPIP_THREAD_PRIO                 6
@@ -1452,10 +3245,36 @@ extern uint32_t SystemCoreClock;
 #define DEFAULT_UDP_RECVMBOX_SIZE         8
 #define DEFAULT_ACCEPTMBOX_SIZE           8
 #define LWIP_FREERTOS_CHECK_CORE_LOCKING  1
-#include "../../src/app/app_lwip_options.h"
-#endif
 
-附录C：配置依据
-1. 当前工程 .gdc、生成的 init/it/main 与 src/app、src/bsp。
-2. 本机 EB 的 GD32F527 DMAConfig.xml、NVICConfig.xml 和代码模板。
-3. 官方 GD32F527 手册下载页：https://www.gd32mcu.com/en/download?kw=f527
+/* user code [Shared Macros] begin */
+
+#undef SYS_LIGHTWEIGHT_PROT
+#define SYS_LIGHTWEIGHT_PROT 1
+
+/* user code [Shared Macros] end */
+
+/* External Constants  */
+/* user code [External Constants] begin */
+
+/* user code [External Constants] end */
+
+/* External Variables */
+/* user code [External Variables] begin */
+
+/* user code [External Variables] end */
+
+/* user code [Public Functions] begin */
+
+/* user code [Public Functions] end */
+
+#endif /* LWIPOPTS_H */
+
+十、验证与使用
+在工程目录执行：powershell -ExecutionPolicy Bypass -File .\tools\eb-headless.ps1
+默认生成并构建Debug；-Action Generate仅生成；-Action Build仅构建。
+无头生成使用隔离workspace，不打开GUI；生成后应用项目的小补丁。
+EB GUI点击生成后正常构建即可：生成makefile先读取makefile.init，自动补回修正。
+2026-11-30：当前DHCP关闭版本及独立副本DHCP开启版本均通过EB完整Debug构建，
+0 errors / 0 warnings；原netconf.o、ethernetif.o、syscalls.o已实际参与链接。
+DHCP开关与地址均来自.gdc；个人app目录只有.gitkeep；BSP仅5个文件。
+没有烧录/板测，ping和断线恢复还需用户用实际LAN8720插件复测。

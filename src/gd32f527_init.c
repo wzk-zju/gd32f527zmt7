@@ -39,6 +39,9 @@ OF SUCH DAMAGE.
 #include "bsp/bsp_board.h"
 #include "bsp/bsp_enet.h"
 
+/* Keep EB GPIO/reset/MAC setup; adapt only the PHY-dependent library call. */
+#define enet_init bsp_lan8720_mac_init
+
 /* user code [External Includes] end */
 
 /* Private Type Definitions */
@@ -418,7 +421,6 @@ void msd_gpio_init(void)
 
     /* user code [gpio_init local 1] begin */
 
-    bsp_board_configure_watchdog();
 
     /* user code [gpio_init local 1] end */
 }
@@ -788,9 +790,7 @@ void msd_enet_init(void)
 {
     /* user code [enet_init local 0] begin */
 
-    /* The generated PHY initialization targets a different transceiver. */
-    g_enet_status = bsp_enet_init();
-    return;
+    bsp_lan8720_reset();
 
     /* user code [enet_init local 0] end */
 
@@ -851,6 +851,10 @@ void msd_enet_init(void)
     nvic_irq_enable(ENET_IRQn, 5, 0);
 
     /* user code [enet_init local 1] begin */
+
+    /* Receive IRQ is armed after the generated ethernetif creates its semaphore. */
+    enet_interrupt_disable(ENET_DMA_INT_NIE | ENET_DMA_INT_RIE);
+    NVIC_DisableIRQ(ENET_IRQn);
 
     /* user code [enet_init local 1] end */
 }

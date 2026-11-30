@@ -33,16 +33,20 @@ OF SUCH DAMAGE.
 
 #include "bsp_enet.h"
 #include "gd32f527_init.h"
+#include "FreeRTOS.h"
+#include "lwip/timeouts.h"
+#include "lwip/netif.h"
 
-#define LAN8720_ID1_REG           2U
-#define LAN8720_ID2_REG           3U
-#define LAN8720_ID1               0x0007U
-#define LAN8720_ID2               0xC0F0U
-#define LAN8720_ID2_MODEL_MASK    0xFFF0U
-#define LAN8720_PHYSCSR           31U
-#define LAN8720_HCDSPEED_MASK     BITS(2, 4)
+#define LAN8720_ID1_REG 2U
+#define LAN8720_ID2_REG 3U
+#define LAN8720_ID1 0x0007U
+#define LAN8720_ID2 0xC0F0U
+#define LAN8720_ID2_MODEL_MASK 0xFFF0U
+#define LAN8720_PHYSCSR 31U
+#define LAN8720_HCDSPEED_MASK BITS(2, 4)
 
 volatile bsp_enet_status_t g_enet_status;
+uint16_t g_enet_phy_addr = UINT16_MAX;
 
 static ErrStatus bsp_enet_mdc_config(void)
 {
@@ -74,78 +78,6 @@ static ErrStatus bsp_enet_mdc_config(void)
     return SUCCESS;
 }
 
-/* Apply the MAC/DMA defaults used by this board before the PHY link comes up. */
-static void bsp_enet_mac_config(void)
-{
-    uint32_t reg_value = 0U;
-
-    /* MAC */
-    /* configure ENET_MAC_CFG register */
-    reg_value = ENET_MAC_CFG;
-    reg_value &= MAC_CFG_MASK;
-    reg_value |= ENET_WATCHDOG_ENABLE | ENET_JABBER_ENABLE | ENET_INTERFRAMEGAP_96BIT \
-                 | ENET_SPEEDMODE_10M | ENET_MODE_HALFDUPLEX | ENET_LOOPBACKMODE_DISABLE \
-                 | ENET_CARRIERSENSE_DISABLE | ENET_RECEIVEOWN_ENABLE \
-                 | ENET_RETRYTRANSMISSION_ENABLE | ENET_BACKOFFLIMIT_10 \
-                 | ENET_DEFERRALCHECK_DISABLE \
-                 | ENET_TYPEFRAME_CRC_DROP_DISABLE \
-                 | ENET_AUTO_PADCRC_DROP_DISABLE \
-                 | ENET_CHECKSUMOFFLOAD_DISABLE;
-    ENET_MAC_CFG = reg_value & ~(ENET_MAC_CFG_SPD | ENET_MAC_CFG_DPM | ENET_MAC_CFG_LBM);
-
-    /* configure ENET_MAC_FRMF register */
-    ENET_MAC_FRMF = ENET_SRC_FILTER_DISABLE | ENET_DEST_FILTER_INVERSE_DISABLE \
-                    | ENET_MULTICAST_FILTER_PERFECT | ENET_UNICAST_FILTER_PERFECT \
-                    | ENET_PCFRM_PREVENT_ALL | ENET_BROADCASTFRAMES_ENABLE \
-                    | ENET_PROMISCUOUS_DISABLE | ENET_RX_FILTER_ENABLE;
-
-    /* configure ENET_MAC_HLH, ENET_MAC_HLL register */
-    ENET_MAC_HLH = 0x0U;
-
-    ENET_MAC_HLL = 0x0U;
-
-    /* configure ENET_MAC_FCTL, ENET_MAC_FCTH register */
-    reg_value = ENET_MAC_FCTL;
-    reg_value &= MAC_FCTL_MASK;
-    reg_value |= MAC_FCTL_PTM(0) | ENET_ZERO_QUANTA_PAUSE_DISABLE \
-                 | ENET_PAUSETIME_MINUS4 | ENET_UNIQUE_PAUSEDETECT \
-                 | ENET_RX_FLOWCONTROL_DISABLE | ENET_TX_FLOWCONTROL_DISABLE;
-    ENET_MAC_FCTL = reg_value;
-
-    /* configure ENET_MAC_VLT register */
-    ENET_MAC_VLT = ENET_VLANTAGCOMPARISON_16BIT | MAC_VLT_VLTI(0);
-
-    /* disable MAC interrupt */
-    ENET_MAC_INTMSK |= ENET_MAC_INTMSK_TMSTIM | ENET_MAC_INTMSK_WUMIM;
-
-    /* MSC */
-    /* disable MSC Rx interrupt */
-    ENET_MSC_RINTMSK |= ENET_MSC_RINTMSK_RFAEIM | ENET_MSC_RINTMSK_RFCEIM \
-                        | ENET_MSC_RINTMSK_RGUFIM;
-
-    /* disable MSC Tx interrupt */
-    ENET_MSC_TINTMSK |= ENET_MSC_TINTMSK_TGFIM | ENET_MSC_TINTMSK_TGFMSCIM \
-                        | ENET_MSC_TINTMSK_TGFSCIM;
-
-    /* DMA */
-    /* configure ENET_DMA_CTL register */
-    reg_value = ENET_DMA_CTL;
-    reg_value &= DMA_CTL_MASK;
-    reg_value |= ENET_TCPIP_CKSUMERROR_DROP | ENET_RX_MODE_STOREFORWARD \
-                 | ENET_FLUSH_RXFRAME_ENABLE | ENET_TX_MODE_STOREFORWARD \
-                 | ENET_TX_THRESHOLD_64BYTES | ENET_RX_THRESHOLD_64BYTES \
-                 | ENET_SECONDFRAME_OPT_DISABLE;
-    ENET_DMA_CTL = reg_value;
-
-    /* configure ENET_DMA_BCTL register */
-    reg_value = ENET_ADDRESS_ALIGN_ENABLE | ENET_ARBITRATION_RXTX_2_1 \
-                | ENET_RXDP_32BEAT | ENET_PGBL_32BEAT | ENET_RXTX_DIFFERENT_PGBL \
-                | ENET_FIXED_BURST_ENABLE | ENET_MIXED_BURST_DISABLE \
-                | ENET_NORMAL_DESCRIPTOR;
-    ENET_DMA_BCTL = reg_value;
-}
-
-/* FreeRTOS starts the interrupting SysTick after board initialization. */
 static void enet_startup_delay_us(uint32_t us)
 {
     SysTick->LOAD = (SystemCoreClock / 1000000U) * us - 1U;
@@ -154,9 +86,6 @@ static void enet_startup_delay_us(uint32_t us)
     while ((SysTick->CTRL & SysTick_CTRL_COUNTFLAG_Msk) == 0U) {}
     SysTick->CTRL = 0U;
 }
-
-/* PHYAD0 is strapped on the module. 0xFFFF means neither address matched. */
-uint16_t g_enet_phy_addr = UINT16_MAX;
 
 static ErrStatus lan8720_find(void)
 {
@@ -206,92 +135,76 @@ ErrStatus bsp_enet_link_mode_get(enet_mediamode_enum *mode)
     return SUCCESS;
 }
 
-bsp_enet_status_t bsp_enet_init(void)
+void bsp_lan8720_reset(void)
 {
     NVIC_DisableIRQ(ENET_IRQn);
-    NVIC_ClearPendingIRQ(ENET_IRQn);
-
-    rcu_periph_clock_enable(RCU_ENET);
-    rcu_periph_clock_enable(RCU_ENETTX);
-    rcu_periph_clock_enable(RCU_ENETRX);
-
-    gpio_af_set(GPIOA, GPIO_AF_11, GPIO_PIN_2);
-    gpio_mode_set(GPIOA, GPIO_MODE_AF, GPIO_PUPD_PULLUP, GPIO_PIN_2);
-    gpio_output_options_set(GPIOA, GPIO_OTYPE_PP, GPIO_OSPEED_MAX, GPIO_PIN_2);
-
-    gpio_af_set(GPIOC, GPIO_AF_11, GPIO_PIN_1);
-    gpio_mode_set(GPIOC, GPIO_MODE_AF, GPIO_PUPD_NONE, GPIO_PIN_1);
-    gpio_output_options_set(GPIOC, GPIO_OTYPE_PP, GPIO_OSPEED_MAX, GPIO_PIN_1);
-
-    gpio_af_set(GPIOC, GPIO_AF_11, GPIO_PIN_4);
-    gpio_mode_set(GPIOC, GPIO_MODE_AF, GPIO_PUPD_NONE, GPIO_PIN_4);
-    gpio_output_options_set(GPIOC, GPIO_OTYPE_PP, GPIO_OSPEED_MAX, GPIO_PIN_4);
-
-    gpio_af_set(GPIOA, GPIO_AF_11, GPIO_PIN_1);
-    gpio_mode_set(GPIOA, GPIO_MODE_AF, GPIO_PUPD_NONE, GPIO_PIN_1);
-    gpio_output_options_set(GPIOA, GPIO_OTYPE_PP, GPIO_OSPEED_MAX, GPIO_PIN_1);
-
-    gpio_af_set(GPIOG, GPIO_AF_11, GPIO_PIN_11);
-    gpio_mode_set(GPIOG, GPIO_MODE_AF, GPIO_PUPD_NONE, GPIO_PIN_11);
-    gpio_output_options_set(GPIOG, GPIO_OTYPE_PP, GPIO_OSPEED_MAX, GPIO_PIN_11);
-
-    gpio_af_set(GPIOC, GPIO_AF_11, GPIO_PIN_5);
-    gpio_mode_set(GPIOC, GPIO_MODE_AF, GPIO_PUPD_NONE, GPIO_PIN_5);
-    gpio_output_options_set(GPIOC, GPIO_OTYPE_PP, GPIO_OSPEED_MAX, GPIO_PIN_5);
-
-    gpio_af_set(GPIOA, GPIO_AF_11, GPIO_PIN_7);
-    gpio_mode_set(GPIOA, GPIO_MODE_AF, GPIO_PUPD_NONE, GPIO_PIN_7);
-    gpio_output_options_set(GPIOA, GPIO_OTYPE_PP, GPIO_OSPEED_MAX, GPIO_PIN_7);
-
-    gpio_af_set(GPIOG, GPIO_AF_11, GPIO_PIN_13);
-    gpio_mode_set(GPIOG, GPIO_MODE_AF, GPIO_PUPD_NONE, GPIO_PIN_13);
-    gpio_output_options_set(GPIOG, GPIO_OTYPE_PP, GPIO_OSPEED_MAX, GPIO_PIN_13);
-
-    gpio_af_set(GPIOG, GPIO_AF_11, GPIO_PIN_14);
-    gpio_mode_set(GPIOG, GPIO_MODE_AF, GPIO_PUPD_NONE, GPIO_PIN_14);
-    gpio_output_options_set(GPIOG, GPIO_OTYPE_PP, GPIO_OSPEED_MAX, GPIO_PIN_14);
-
-    syscfg_enet_phy_interface_config(SYSCFG_ENET_PHY_RMII);
-
-    /* If the plug-in routes nRST to PB0, meet the LAN8720 power-on reset delay. */
     gpio_bit_reset(MCU_RMII_RESET_B0_GPIO_PORT, MCU_RMII_RESET_B0_PIN);
     enet_startup_delay_us(30000U);
     gpio_bit_set(MCU_RMII_RESET_B0_GPIO_PORT, MCU_RMII_RESET_B0_PIN);
     enet_startup_delay_us(20000U);
+}
 
-    enet_deinit();
-    if (enet_software_reset() != SUCCESS) {
-        return MSD_ENET_DMA_RESET_FAILED;
+ErrStatus bsp_lan8720_mac_init(enet_mediamode_enum media,
+                             enet_chksumconf_enum checksum,
+                             enet_frmrecept_enum reception)
+{
+    /* EB already configured clocks, RMII pins, interface and DMA software reset. */
+    gpio_mode_set(GPIOA, GPIO_MODE_AF, GPIO_PUPD_PULLUP, GPIO_PIN_2);
+    if (bsp_enet_mdc_config() != SUCCESS || lan8720_find() != SUCCESS) {
+        g_enet_status = MSD_ENET_PHY_ID_FAILED;
+        return ERROR;
     }
-
-    if (bsp_enet_mdc_config() != SUCCESS) {
-        return MSD_ENET_PHY_CONFIG_FAILED;
+    /* Use the SDK MAC/DMA implementation, with PHY_ADDRESS supplied by bsp_port.h.
+       Seed a fixed MAC mode so missing network cable never blocks PHY negotiation. */
+    if (enet_init(media == ENET_AUTO_NEGOTIATION ? ENET_100M_FULLDUPLEX : media,
+                  checksum, reception) != SUCCESS) {
+        g_enet_status = MSD_ENET_PHY_CONFIG_FAILED;
+        return ERROR;
     }
-    if (lan8720_find() != SUCCESS) {
-        return MSD_ENET_PHY_ID_FAILED;
-    }
-
     uint16_t control = PHY_AUTONEGOTIATION | PHY_RESTART_AUTONEGOTIATION;
-    if (enet_phy_write_read(ENET_PHY_WRITE, g_enet_phy_addr, PHY_REG_BCR, &control) != SUCCESS ||
-            enet_phy_write_read(ENET_PHY_READ, g_enet_phy_addr, PHY_REG_BCR, &control) != SUCCESS ||
-            control == UINT16_MAX || (control & PHY_AUTONEGOTIATION) == 0U) {
-        return MSD_ENET_PHY_CONFIG_FAILED;
+    if (enet_phy_write_read(ENET_PHY_WRITE, g_enet_phy_addr, PHY_REG_BCR, &control) != SUCCESS) {
+        g_enet_status = MSD_ENET_PHY_CONFIG_FAILED;
+        return ERROR;
     }
-
-    /* Program DMA defaults. The negotiated MAC mode is applied when link goes up. */
-    bsp_enet_mac_config();
-    return MSD_ENET_MAC_READY;
+    g_enet_status = MSD_ENET_MAC_READY;
+    return SUCCESS;
 }
 
-void bsp_enet_link_start(enet_mediamode_enum mode)
+void bsp_lan8720_rx_irq_enable(void)
 {
-    const uint32_t mac_mode_bits = ENET_MAC_CFG_SPD | ENET_MAC_CFG_DPM;
-
-    ENET_MAC_CFG = (ENET_MAC_CFG & ~mac_mode_bits) | (uint32_t)mode;
-    enet_enable();
+    enet_interrupt_flag_clear(ENET_DMA_INT_FLAG_RS_CLR);
+    enet_interrupt_flag_clear(ENET_DMA_INT_FLAG_NI_CLR);
+    NVIC_ClearPendingIRQ(ENET_IRQn);
+    enet_interrupt_enable(ENET_DMA_INT_NIE | ENET_DMA_INT_RIE);
+    nvic_irq_enable(ENET_IRQn, configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY, 0U);
 }
 
-void bsp_enet_link_stop(void)
+static void lan8720_poll(void *arg)
 {
+    struct netif *netif = arg;
+    enet_mediamode_enum mode;
+    if (bsp_enet_link_mode_get(&mode) != SUCCESS) {
+        if (netif_is_link_up(netif)) {
+            netif_set_link_down(netif);
+            enet_disable();
+        }
+        g_enet_status = MSD_ENET_LINK_DOWN;
+    } else {
+        uint32_t bits = ENET_MAC_CFG_SPD | ENET_MAC_CFG_DPM;
+        if (!netif_is_link_up(netif) || (ENET_MAC_CFG & bits) != (uint32_t)mode) {
+            enet_disable();
+            ENET_MAC_CFG = (ENET_MAC_CFG & ~bits) | (uint32_t)mode;
+            enet_enable();
+            if (!netif_is_link_up(netif)) netif_set_link_up(netif);
+        }
+        g_enet_status = MSD_ENET_RUNNING;
+    }
+    sys_timeout(250U, lan8720_poll, netif);
+}
+
+void bsp_lan8720_attach(struct netif *netif)
+{
+    netif_set_link_down(netif);
     enet_disable();
+    if (g_enet_status == MSD_ENET_MAC_READY) lan8720_poll(netif);
 }

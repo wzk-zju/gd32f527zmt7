@@ -73,6 +73,8 @@ Bundle-RequiredExecutionEnvironment: JavaSE-11
         Get-Content -LiteralPath $log -Tail 60
         throw "EB generation failed ($exitCode): $log"
     }
+    & python (Join-Path $PSScriptRoot 'eb_patch.py') $Project
+    if ($LASTEXITCODE -ne 0) { throw 'EB compatibility patch failed.' }
     Write-Host "EB native code generation succeeded: $log"
 }
 if ($Action -ne 'Generate') {

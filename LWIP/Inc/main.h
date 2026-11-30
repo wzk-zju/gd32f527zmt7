@@ -59,17 +59,16 @@ OF SUCH DAMAGE.
 #define BOARD_MAC_ADDR4   0x0
 #define BOARD_MAC_ADDR5   0x0
 
-
 /* static IP address: BOARD_IP_ADDR0.BOARD_IP_ADDR1.BOARD_IP_ADDR2.BOARD_IP_ADDR3 */
-#define BOARD_IP_ADDR0   10
-#define BOARD_IP_ADDR1   50
-#define BOARD_IP_ADDR2   3
-#define BOARD_IP_ADDR3   210
+#define BOARD_IP_ADDR0   172
+#define BOARD_IP_ADDR1   30
+#define BOARD_IP_ADDR2   1
+#define BOARD_IP_ADDR3   154
 
 /* net mask */
 #define BOARD_NETMASK_ADDR0   255
 #define BOARD_NETMASK_ADDR1   255
-#define BOARD_NETMASK_ADDR2   255
+#define BOARD_NETMASK_ADDR2   0
 #define BOARD_NETMASK_ADDR3   0
 
 /* gateway address */
@@ -77,6 +76,7 @@ OF SUCH DAMAGE.
 #define BOARD_GW_ADDR1   50
 #define BOARD_GW_ADDR2   3
 #define BOARD_GW_ADDR3   1
+
 /* user code [Shared Macros] begin */
 
 /* user code [Shared Macros] end */

@@ -42,7 +42,6 @@ OF SUCH DAMAGE.
 #include "task.h"
 /* user code [External Includes] begin */
 
-#include "bsp/bsp_board.h"
 
 /* user code [External Includes] end */
 
@@ -53,7 +52,6 @@ OF SUCH DAMAGE.
 
 /* Private Macros */
 #define DEFAULT_TASK_PRIO   ( tskIDLE_PRIORITY + 1 )
-#define DHCP_TASK_PRIO      ( tskIDLE_PRIORITY + 4 )
 /* user code [Private Macros] begin */
 
 /* user code [Private Macros] end */
@@ -90,7 +88,7 @@ int main(void)
 {
     /* user code [local 0] begin */
 
-    bsp_board_capture_reset_flags();
+
 
     /* user code [local 0] end */
 
@@ -148,8 +146,6 @@ void default_task(void *pvParameters)
     /* initialize the LwIP stack */
     lwip_stack_init();
 
-    /* start DHCP client */
-    xTaskCreate(dhcp_task, "DHCP", configMINIMAL_STACK_SIZE * 2, NULL, DHCP_TASK_PRIO, NULL);
 
     /* user code [local 4] begin */
 

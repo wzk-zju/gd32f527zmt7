@@ -46,7 +46,6 @@ OF SUCH DAMAGE.
 #include "lwip/errno.h"
 #include "queue.h"
 #include "gd32f527_init.h"
-#include "../../src/bsp/peripheral/bsp_enet.h"
 /* user code [External Includes] begin */
 
 /* user code [External Includes] end */
@@ -98,15 +97,14 @@ int errno;
     \param[out] none
     \retval     none
 */
-/* EB compatibility: netif operations must execute on the TCP/IP thread. */
-static void eb_netif_setup(void *arg)
+void lwip_stack_init(void)
 {
     ip_addr_t gd_ipaddr;
     ip_addr_t gd_netmask;
     ip_addr_t gd_gw;
 
     /* create tcp_ip stack thread */
-    (void)arg;
+    tcpip_init(NULL, NULL);
 
     IP4_ADDR(&gd_ipaddr, BOARD_IP_ADDR0, BOARD_IP_ADDR1, BOARD_IP_ADDR2, BOARD_IP_ADDR3);
     IP4_ADDR(&gd_netmask, BOARD_NETMASK_ADDR0, BOARD_NETMASK_ADDR1, BOARD_NETMASK_ADDR2, BOARD_NETMASK_ADDR3);
@@ -139,12 +137,6 @@ static void eb_netif_setup(void *arg)
 
     /* bring an interface up and set the flag of netif as NETIF_FLAG_UP */
     netif_set_up(&g_mynetif);
-    bsp_lan8720_attach(&g_mynetif);
-}
-
-void lwip_stack_init(void)
-{
-    tcpip_init(eb_netif_setup, NULL);
 }
 
 

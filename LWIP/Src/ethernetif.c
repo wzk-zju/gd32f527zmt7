@@ -37,7 +37,6 @@
  */
 /* External Includes*/
 #include "ethernetif.h"
-#include "../../src/bsp/peripheral/bsp_enet.h"
 /* user code [External Includes] begin */
 
 /* user code [External Includes] end */
@@ -150,7 +149,6 @@ static void low_level_init(struct netif *netif)
 
     /* note: TCP, UDP, ICMP checksum checking for received frame are enabled in DMA config */
     /* enable MAC and DMA transmission and reception */
-    bsp_lan8720_rx_irq_enable();
     enet_enable();
 }
 
@@ -180,12 +178,6 @@ static err_t low_level_output(struct netif *netif, struct pbuf *p)
 
     SYS_ARCH_DECL_PROTECT(sr);
 
-    /* EB compatibility: validate DMA ownership and buffer bounds before copying. */
-    if (!netif_is_link_up(netif)) return ERR_IF;
-    if (p == NULL || p->tot_len > ENET_TXBUF_SIZE) return ERR_BUF;
-    if ((dma_current_txdesc->status & ENET_TDES0_DAV) != 0U) return ERR_MEM;
-    __DMB();
-
     if (s_tx_semaphore == NULL){
         vSemaphoreCreateBinary (s_tx_semaphore);
     }
@@ -193,10 +185,7 @@ static err_t low_level_output(struct netif *netif, struct pbuf *p)
     if (xSemaphoreTake(s_tx_semaphore, LOWLEVEL_OUTPUT_WAITING_TIME)){
         SYS_ARCH_PROTECT(sr);
 
-        if ((dma_current_txdesc->status & ENET_TDES0_DAV) != 0U) {
-            SYS_ARCH_UNPROTECT(sr);
-            xSemaphoreGive(s_tx_semaphore);
-            return ERR_MEM;
+        while((uint32_t)RESET != (dma_current_txdesc->status & ENET_TDES0_DAV)){
         }
         buffer = (uint8_t *)(enet_desc_information_get(dma_current_txdesc, TXDESC_BUFFER_1_ADDR));
 
@@ -206,7 +195,6 @@ static err_t low_level_output(struct netif *netif, struct pbuf *p)
         }
 
        /* transmit descriptors to give to DMA */
-        __DMB();
         reval = ENET_NOCOPY_FRAME_TRANSMIT(framelength);
         SYS_ARCH_UNPROTECT(sr);
 
@@ -217,7 +205,8 @@ static err_t low_level_output(struct netif *netif, struct pbuf *p)
     if(SUCCESS == reval) {
         return ERR_OK;
     } else {
-        return ERR_IF;
+        while(1){
+        }
     }
 }
 
@@ -236,23 +225,10 @@ static struct pbuf *low_level_input(struct netif *netif)
     u16_t len;
     uint8_t *buffer;
 
-    /* Never consume a descriptor that still belongs to DMA. */
-    if ((dma_current_rxdesc->status & ENET_RDES0_DAV) != 0U) return NULL;
-    __DMB();
-    if ((dma_current_rxdesc->status & (ENET_RDES0_ERRS | ENET_RDES0_FDES | ENET_RDES0_LDES))
-            != (ENET_RDES0_FDES | ENET_RDES0_LDES)) {
-        ENET_NOCOPY_FRAME_RECEIVE();
-        return NULL;
-    }
-
     /* obtain the size of the packet and put it into the "len" variable. */
     len = enet_desc_information_get(dma_current_rxdesc, RXDESC_FRAME_LENGTH);
     buffer = (uint8_t *)(enet_desc_information_get(dma_current_rxdesc, RXDESC_BUFFER_1_ADDR));
 
-    if (len < 14U || len > ENET_RXBUF_SIZE) {
-        ENET_NOCOPY_FRAME_RECEIVE();
-        return NULL;
-    }
     if (len > 0) {
         /* We allocate a pbuf chain of pbufs from the Lwip buffer pool */
         p = pbuf_alloc(PBUF_RAW, len, PBUF_POOL);
@@ -285,8 +261,7 @@ void ethernetif_input( void * pvParameters )
     SYS_ARCH_DECL_PROTECT(sr);
 
     for( ;; ){
-        xSemaphoreTake(g_rx_semaphore, LOWLEVEL_INPUT_WAITING_TIME);
-        {
+        if(pdTRUE == xSemaphoreTake(g_rx_semaphore, LOWLEVEL_INPUT_WAITING_TIME)){
             TRY_GET_NEXT_FRAME:
             SYS_ARCH_PROTECT(sr);
             p = low_level_input(low_netif);

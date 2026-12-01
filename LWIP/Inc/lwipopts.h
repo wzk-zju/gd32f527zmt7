@@ -188,8 +188,6 @@ OF SUCH DAMAGE.
 
 /* user code [Shared Macros] begin */
 
-#undef SYS_LIGHTWEIGHT_PROT
-#define SYS_LIGHTWEIGHT_PROT 1
 
 /* user code [Shared Macros] end */
 

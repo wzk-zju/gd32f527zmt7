@@ -1,5 +1,5 @@
 ﻿GD32F527ZMT7 EB 软件配置
-日期：2026-11-30；硬件：GD32F527ZMT7 + LAN8720 插件；EB 1.5.11。
+更新日期：2026-12-01。工程使用 GD32F527ZMT7 和 EB 1.5.11。
 
 一、EB统一管理的网络和RTOS配置
 DHCP：关闭（保留用户刚刚在EB中的选择）。
@@ -9,7 +9,7 @@ MAC：00:00:00:00:00:00（沿用原工程；正式组网需配置有效独立地
 以上地址已迁回.gdc，由EB生成main.h；不再维护app_net_config.h。
 FreeRTOS heap：12288字节；TCPIP_THREAD_STACKSIZE：2048，实际port按字节换算。
 TCP/IP core locking：启用；硬件校验和关闭，软件校验和启用。
-SYS_LIGHTWEIGHT_PROT=1：EB无对应设置，保留lwipopts.h用户区中的两行修正。
+SYS_LIGHTWEIGHT_PROT=0，使用 EB 模板值。
 FreeRTOS 11.1.0，动态内存，抢占式，1kHz tick，8级任务优先级。
 默认任务优先级1/栈260字，创建lwIP后删除；TCPIP优先级6；网卡接收优先级7/
 栈350字（恢复生成器默认）；软件定时器优先级2/栈128字/队列10。
@@ -21,9 +21,9 @@ socket/netconn关。
 二、系统、外设、中断与DMA摘要
 HXTAL20MHz；PLL /20 ×400 /2；SYSCLK/HCLK200MHz；AHB/1；APB1/APB2各/4=50MHz。
 PLLQ /4=100MHz；ADC PCLK2/2=25MHz；LXTAL引脚保留，尚未启用片内RTC。
-SysTick HCLK/1，1kHz；初始化阶段停止中断tick，PHY启动使用无中断轮询延时。
-GPIO及输出初始电平见下表；PD9统一遵循EB GPIO配置，HIGH禁用外部STWD100，
-不再额外按Debug/Release改变电平，尚未添加喂狗任务。PB0拉低30ms后释放，等待20ms，满足模块复位启动时序。
+SysTick 使用 HCLK，频率 1 kHz。原有启动用户区在 FreeRTOS 调度器接管前关闭 SysTick 中断。
+GPIO 及初始电平见下表。PD9 由 EB 初始化为 HIGH，禁用外部 STWD100。
+PB0 由 EB 初始化为 LOW。
 ADC0：12bit右对齐，扫描IN3/IN4，2个rank；ADC2：扫描IN0/4/5/6/7/8/9/10/
 12/13/14/15，12个rank；3cycles采样（尚需按模拟源阻抗板测）；软件触发，
 未启用/校准/启动ADC转换；无连续采样、硬件过采样或模拟看门狗。
@@ -45,20 +45,24 @@ ADC DMA16bit/高优先级/循环；SPI和USART DMA8bit/中优先级/单次；固
 ADC0=DMA1_CH4；ADC2=DMA1_CH1；SPI0_RX/TX=DMA1_CH0/3；SPI1_RX/TX=DMA0_CH3/4；
 SPI2_RX/TX=DMA0_CH0/7；USART0_RX/TX=DMA1_CH2/7；USART1_RX/TX=DMA0_CH5/6。
 DMA0空闲CH1/2，DMA1空闲CH5/6；因固定请求映射冲突，I2C未分配DMA。
+2026-12-01：将 DMA 配置改为 EB 1.5.11 对 GD32F527 的表格保存格式。
+在 Configuration > General > DMA 可查看 12 路请求，各外设的 DMA Settings
+可查看各自的请求。若已打开 .gdc，关闭配置页后重新打开以重新读取磁盘内容。
 ENET自带DMA独立于以上通道：普通链式描述符，RX/TX各5项，每缓冲1524字节；
 固定32beat，RX:TX仲裁2:1，收发store-and-forward；MAC/DMA由原SDK配置。
-LAN8720扫描PHY地址0/1，ID1=0x0007、ID2掩码0xFFF0匹配0xC0F0；协商结果
-读取寄存器31，每250ms在lwIP定时器内轮询，更新MAC速度/双工和链路状态。
-RMII REF_CLK外部50MHz输入；MDC=HCLK/102约1.961MHz；ENET_IRQn=5。
+ENET 和 lwIP 直接使用 EB 生成的初始化、网口配置和收发代码。
+生成代码请求 100 Mbps 全双工，当前 SDK PHY 默认设置为 DP83848、地址 1。
+RMII REF_CLK 为外部 50 MHz 输入，ENET 中断优先级为 5。
+实际板上的 PHY 连接和链路状态需实机验证。
 未启用片内RTC、TIMER、DAC、USB、SDIO、EXMC、FWDGT/WWDGT；没有新增APP任务。
 
 三、全部已选引脚与 GPIO 参数
 列：引脚 | 功能 | 用户标签 | 模式/上下拉 | 输出类型/速度 | AF | 初始输出
 未选用引脚保持复位状态；引脚速度档位表示驱动能力，不是总线速率。
-ENET 档位按实际 BSP 生效值列出；PD9 在所有构建中均按EB配置保持HIGH。
+ENET 和 PD9 的引脚参数按 EB 生成代码列出。
 PA0 | ADC012_IN0 | MCU_AIN4 | GPIO_MODE_ANALOG/GPIO_PUPD_NONE | - | - | -
 PA1 | ENET_RMII_REF_CLK | - | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_MAX | GPIO_AF_11 | -
-PA2 | ENET_MDIO | - | GPIO_MODE_AF/GPIO_PUPD_PULLUP | GPIO_OTYPE_PP/GPIO_OSPEED_MAX | GPIO_AF_11 | -
+PA2 | ENET_MDIO | - | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_MAX | GPIO_AF_11 | -
 PA3 | ADC012_IN3 | PCB_ID1 | GPIO_MODE_ANALOG/GPIO_PUPD_NONE | - | - | -
 PA4 | ADC01_IN4 | PCB_ID2 | GPIO_MODE_ANALOG/GPIO_PUPD_NONE | - | - | -
 PA5 | GPIO_Input | MCU_FUSE2_DI | GPIO_MODE_INPUT/GPIO_PUPD_NONE | - | - | -
@@ -164,7 +168,7 @@ PG15 | GPIO_Output | MCU_FDCAN_CS | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE
 PH0 | OSCIN | - | 专用/调试功能/- | - | - | -
 PH1 | OSCOUT | - | 专用/调试功能/- | - | - | -
 
-GPIO 特殊状态：PB0 LAN8720 reset 初始 LOW，BSP 拉低30 ms后拉高，再等待20 ms。
+GPIO 特殊状态。PB0（MCU_RMII_RESET）在 EB 配置中的初始输出为 LOW。
 PD9 外部 STWD100 /EN：所有构建均按EB配置HIGH禁用；当前没有喂狗任务。
 其余输出电平保持生成器原配置，未新增 GPIO 外部中断。
 
@@ -580,234 +584,234 @@ GENERALCONGIG.LWIPOptionFunctionConfiguration.LWIP_LWIPEnable_TRUELWIPOptionFunc
 GENERALCONGIG.LWIPInformation.LWIP_LWIPEnable_TRUELWIPInformation##LWIPDependencyFreeRTOS=Enable
 
 [<DMAConfigContent>]
-DMA.ADC0.DMA1_CH4.ADC0.DMA Request=ADC0
-DMA.ADC0.DMA1_CH4.ADC0.Memory Address Generation=Incremental Address Mode
-DMA.ADC0.DMA1_CH4.ADC0.Transfer Data Size Of Memory=16-bit
-DMA.ADC0.DMA1_CH4.ADC0.Memory 1 Address=0x00000000
-DMA.ADC0.DMA1_CH4.ADC0.Priority=High
-DMA.ADC0.DMA1_CH4.ADC0.Channel=DMA1_CH4
-DMA.ADC0.DMA1_CH4.ADC0.Switch Buffer Mode=Disable
-DMA.ADC0.DMA1_CH4.ADC0.Peripheral Burst Type=Single
-DMA.ADC0.DMA1_CH4.ADC0.Transfer Data Size Of Peripheral=16-bit
-DMA.ADC0.DMA1_CH4.ADC0.Direction=Peripheral To Memory
-DMA.ADC0.DMA1_CH4.ADC0.Memory Buffer Selection=Memory0
-DMA.ADC0.DMA1_CH4.ADC0.Peripheral Address=0x4001204C
-DMA.ADC0.DMA1_CH4.ADC0.Transfer Number=0
-DMA.ADC0.DMA1_CH4.ADC0.Memory 0 Address=0x00000000
-DMA.ADC0.DMA1_CH4.ADC0.Multidata Transfer Mode=Disable
-DMA.ADC0.DMA1_CH4.ADC0.Circular Mode=Enable
-DMA.ADC0.DMA1_CH4.ADC0.Peripheral Address Generation=Fixed Address Mode
-DMA.ADC0.DMA1_CH4.ADC0.FIFO Counter Critical Value=1 Word
-DMA.ADC0.DMA1_CH4.ADC0.Memory Burst Type=Single
-DMA.ADC2.DMA1_CH1.ADC2.DMA Request=ADC2
-DMA.ADC2.DMA1_CH1.ADC2.Memory Address Generation=Incremental Address Mode
-DMA.ADC2.DMA1_CH1.ADC2.Transfer Data Size Of Memory=16-bit
-DMA.ADC2.DMA1_CH1.ADC2.Memory 1 Address=0x00000000
-DMA.ADC2.DMA1_CH1.ADC2.Priority=High
-DMA.ADC2.DMA1_CH1.ADC2.Channel=DMA1_CH1
-DMA.ADC2.DMA1_CH1.ADC2.Switch Buffer Mode=Disable
-DMA.ADC2.DMA1_CH1.ADC2.Peripheral Burst Type=Single
-DMA.ADC2.DMA1_CH1.ADC2.Transfer Data Size Of Peripheral=16-bit
-DMA.ADC2.DMA1_CH1.ADC2.Direction=Peripheral To Memory
-DMA.ADC2.DMA1_CH1.ADC2.Memory Buffer Selection=Memory0
-DMA.ADC2.DMA1_CH1.ADC2.Peripheral Address=0x4001224C
-DMA.ADC2.DMA1_CH1.ADC2.Transfer Number=0
-DMA.ADC2.DMA1_CH1.ADC2.Memory 0 Address=0x00000000
-DMA.ADC2.DMA1_CH1.ADC2.Multidata Transfer Mode=Disable
-DMA.ADC2.DMA1_CH1.ADC2.Circular Mode=Enable
-DMA.ADC2.DMA1_CH1.ADC2.Peripheral Address Generation=Fixed Address Mode
-DMA.ADC2.DMA1_CH1.ADC2.FIFO Counter Critical Value=1 Word
-DMA.ADC2.DMA1_CH1.ADC2.Memory Burst Type=Single
-DMA.SPI0.DMA1_CH0.SPI0_RX.DMA Request=SPI0_RX
-DMA.SPI0.DMA1_CH0.SPI0_RX.Memory Address Generation=Incremental Address Mode
-DMA.SPI0.DMA1_CH0.SPI0_RX.Transfer Data Size Of Memory=8-bit
-DMA.SPI0.DMA1_CH0.SPI0_RX.Memory 1 Address=0x00000000
-DMA.SPI0.DMA1_CH0.SPI0_RX.Priority=Middle
-DMA.SPI0.DMA1_CH0.SPI0_RX.Channel=DMA1_CH0
-DMA.SPI0.DMA1_CH0.SPI0_RX.Switch Buffer Mode=Disable
-DMA.SPI0.DMA1_CH0.SPI0_RX.Peripheral Burst Type=Single
-DMA.SPI0.DMA1_CH0.SPI0_RX.Transfer Data Size Of Peripheral=8-bit
-DMA.SPI0.DMA1_CH0.SPI0_RX.Direction=Peripheral To Memory
-DMA.SPI0.DMA1_CH0.SPI0_RX.Memory Buffer Selection=Memory0
-DMA.SPI0.DMA1_CH0.SPI0_RX.Peripheral Address=0x4001300C
-DMA.SPI0.DMA1_CH0.SPI0_RX.Transfer Number=0
-DMA.SPI0.DMA1_CH0.SPI0_RX.Memory 0 Address=0x00000000
-DMA.SPI0.DMA1_CH0.SPI0_RX.Multidata Transfer Mode=Disable
-DMA.SPI0.DMA1_CH0.SPI0_RX.Circular Mode=Disable
-DMA.SPI0.DMA1_CH0.SPI0_RX.Peripheral Address Generation=Fixed Address Mode
-DMA.SPI0.DMA1_CH0.SPI0_RX.FIFO Counter Critical Value=1 Word
-DMA.SPI0.DMA1_CH0.SPI0_RX.Memory Burst Type=Single
-DMA.SPI0.DMA1_CH3.SPI0_TX.DMA Request=SPI0_TX
-DMA.SPI0.DMA1_CH3.SPI0_TX.Memory Address Generation=Incremental Address Mode
-DMA.SPI0.DMA1_CH3.SPI0_TX.Transfer Data Size Of Memory=8-bit
-DMA.SPI0.DMA1_CH3.SPI0_TX.Memory 1 Address=0x00000000
-DMA.SPI0.DMA1_CH3.SPI0_TX.Priority=Middle
-DMA.SPI0.DMA1_CH3.SPI0_TX.Channel=DMA1_CH3
-DMA.SPI0.DMA1_CH3.SPI0_TX.Switch Buffer Mode=Disable
-DMA.SPI0.DMA1_CH3.SPI0_TX.Peripheral Burst Type=Single
-DMA.SPI0.DMA1_CH3.SPI0_TX.Transfer Data Size Of Peripheral=8-bit
-DMA.SPI0.DMA1_CH3.SPI0_TX.Direction=Memory To Peripheral
-DMA.SPI0.DMA1_CH3.SPI0_TX.Memory Buffer Selection=Memory0
-DMA.SPI0.DMA1_CH3.SPI0_TX.Peripheral Address=0x4001300C
-DMA.SPI0.DMA1_CH3.SPI0_TX.Transfer Number=0
-DMA.SPI0.DMA1_CH3.SPI0_TX.Memory 0 Address=0x00000000
-DMA.SPI0.DMA1_CH3.SPI0_TX.Multidata Transfer Mode=Disable
-DMA.SPI0.DMA1_CH3.SPI0_TX.Circular Mode=Disable
-DMA.SPI0.DMA1_CH3.SPI0_TX.Peripheral Address Generation=Fixed Address Mode
-DMA.SPI0.DMA1_CH3.SPI0_TX.FIFO Counter Critical Value=1 Word
-DMA.SPI0.DMA1_CH3.SPI0_TX.Memory Burst Type=Single
-DMA.SPI1.DMA0_CH3.SPI1_RX.DMA Request=SPI1_RX
-DMA.SPI1.DMA0_CH3.SPI1_RX.Memory Address Generation=Incremental Address Mode
-DMA.SPI1.DMA0_CH3.SPI1_RX.Transfer Data Size Of Memory=8-bit
-DMA.SPI1.DMA0_CH3.SPI1_RX.Memory 1 Address=0x00000000
-DMA.SPI1.DMA0_CH3.SPI1_RX.Priority=Middle
-DMA.SPI1.DMA0_CH3.SPI1_RX.Channel=DMA0_CH3
-DMA.SPI1.DMA0_CH3.SPI1_RX.Switch Buffer Mode=Disable
-DMA.SPI1.DMA0_CH3.SPI1_RX.Peripheral Burst Type=Single
-DMA.SPI1.DMA0_CH3.SPI1_RX.Transfer Data Size Of Peripheral=8-bit
-DMA.SPI1.DMA0_CH3.SPI1_RX.Direction=Peripheral To Memory
-DMA.SPI1.DMA0_CH3.SPI1_RX.Memory Buffer Selection=Memory0
-DMA.SPI1.DMA0_CH3.SPI1_RX.Peripheral Address=0x4000380C
-DMA.SPI1.DMA0_CH3.SPI1_RX.Transfer Number=0
-DMA.SPI1.DMA0_CH3.SPI1_RX.Memory 0 Address=0x00000000
-DMA.SPI1.DMA0_CH3.SPI1_RX.Multidata Transfer Mode=Disable
-DMA.SPI1.DMA0_CH3.SPI1_RX.Circular Mode=Disable
-DMA.SPI1.DMA0_CH3.SPI1_RX.Peripheral Address Generation=Fixed Address Mode
-DMA.SPI1.DMA0_CH3.SPI1_RX.FIFO Counter Critical Value=1 Word
-DMA.SPI1.DMA0_CH3.SPI1_RX.Memory Burst Type=Single
-DMA.SPI1.DMA0_CH4.SPI1_TX.DMA Request=SPI1_TX
-DMA.SPI1.DMA0_CH4.SPI1_TX.Memory Address Generation=Incremental Address Mode
-DMA.SPI1.DMA0_CH4.SPI1_TX.Transfer Data Size Of Memory=8-bit
-DMA.SPI1.DMA0_CH4.SPI1_TX.Memory 1 Address=0x00000000
-DMA.SPI1.DMA0_CH4.SPI1_TX.Priority=Middle
-DMA.SPI1.DMA0_CH4.SPI1_TX.Channel=DMA0_CH4
-DMA.SPI1.DMA0_CH4.SPI1_TX.Switch Buffer Mode=Disable
-DMA.SPI1.DMA0_CH4.SPI1_TX.Peripheral Burst Type=Single
-DMA.SPI1.DMA0_CH4.SPI1_TX.Transfer Data Size Of Peripheral=8-bit
-DMA.SPI1.DMA0_CH4.SPI1_TX.Direction=Memory To Peripheral
-DMA.SPI1.DMA0_CH4.SPI1_TX.Memory Buffer Selection=Memory0
-DMA.SPI1.DMA0_CH4.SPI1_TX.Peripheral Address=0x4000380C
-DMA.SPI1.DMA0_CH4.SPI1_TX.Transfer Number=0
-DMA.SPI1.DMA0_CH4.SPI1_TX.Memory 0 Address=0x00000000
-DMA.SPI1.DMA0_CH4.SPI1_TX.Multidata Transfer Mode=Disable
-DMA.SPI1.DMA0_CH4.SPI1_TX.Circular Mode=Disable
-DMA.SPI1.DMA0_CH4.SPI1_TX.Peripheral Address Generation=Fixed Address Mode
-DMA.SPI1.DMA0_CH4.SPI1_TX.FIFO Counter Critical Value=1 Word
-DMA.SPI1.DMA0_CH4.SPI1_TX.Memory Burst Type=Single
-DMA.SPI2.DMA0_CH0.SPI2_RX.DMA Request=SPI2_RX
-DMA.SPI2.DMA0_CH0.SPI2_RX.Memory Address Generation=Incremental Address Mode
-DMA.SPI2.DMA0_CH0.SPI2_RX.Transfer Data Size Of Memory=8-bit
-DMA.SPI2.DMA0_CH0.SPI2_RX.Memory 1 Address=0x00000000
-DMA.SPI2.DMA0_CH0.SPI2_RX.Priority=Middle
-DMA.SPI2.DMA0_CH0.SPI2_RX.Channel=DMA0_CH0
-DMA.SPI2.DMA0_CH0.SPI2_RX.Switch Buffer Mode=Disable
-DMA.SPI2.DMA0_CH0.SPI2_RX.Peripheral Burst Type=Single
-DMA.SPI2.DMA0_CH0.SPI2_RX.Transfer Data Size Of Peripheral=8-bit
-DMA.SPI2.DMA0_CH0.SPI2_RX.Direction=Peripheral To Memory
-DMA.SPI2.DMA0_CH0.SPI2_RX.Memory Buffer Selection=Memory0
-DMA.SPI2.DMA0_CH0.SPI2_RX.Peripheral Address=0x40003C0C
-DMA.SPI2.DMA0_CH0.SPI2_RX.Transfer Number=0
-DMA.SPI2.DMA0_CH0.SPI2_RX.Memory 0 Address=0x00000000
-DMA.SPI2.DMA0_CH0.SPI2_RX.Multidata Transfer Mode=Disable
-DMA.SPI2.DMA0_CH0.SPI2_RX.Circular Mode=Disable
-DMA.SPI2.DMA0_CH0.SPI2_RX.Peripheral Address Generation=Fixed Address Mode
-DMA.SPI2.DMA0_CH0.SPI2_RX.FIFO Counter Critical Value=1 Word
-DMA.SPI2.DMA0_CH0.SPI2_RX.Memory Burst Type=Single
-DMA.SPI2.DMA0_CH7.SPI2_TX.DMA Request=SPI2_TX
-DMA.SPI2.DMA0_CH7.SPI2_TX.Memory Address Generation=Incremental Address Mode
-DMA.SPI2.DMA0_CH7.SPI2_TX.Transfer Data Size Of Memory=8-bit
-DMA.SPI2.DMA0_CH7.SPI2_TX.Memory 1 Address=0x00000000
-DMA.SPI2.DMA0_CH7.SPI2_TX.Priority=Middle
-DMA.SPI2.DMA0_CH7.SPI2_TX.Channel=DMA0_CH7
-DMA.SPI2.DMA0_CH7.SPI2_TX.Switch Buffer Mode=Disable
-DMA.SPI2.DMA0_CH7.SPI2_TX.Peripheral Burst Type=Single
-DMA.SPI2.DMA0_CH7.SPI2_TX.Transfer Data Size Of Peripheral=8-bit
-DMA.SPI2.DMA0_CH7.SPI2_TX.Direction=Memory To Peripheral
-DMA.SPI2.DMA0_CH7.SPI2_TX.Memory Buffer Selection=Memory0
-DMA.SPI2.DMA0_CH7.SPI2_TX.Peripheral Address=0x40003C0C
-DMA.SPI2.DMA0_CH7.SPI2_TX.Transfer Number=0
-DMA.SPI2.DMA0_CH7.SPI2_TX.Memory 0 Address=0x00000000
-DMA.SPI2.DMA0_CH7.SPI2_TX.Multidata Transfer Mode=Disable
-DMA.SPI2.DMA0_CH7.SPI2_TX.Circular Mode=Disable
-DMA.SPI2.DMA0_CH7.SPI2_TX.Peripheral Address Generation=Fixed Address Mode
-DMA.SPI2.DMA0_CH7.SPI2_TX.FIFO Counter Critical Value=1 Word
-DMA.SPI2.DMA0_CH7.SPI2_TX.Memory Burst Type=Single
-DMA.USART0.DMA1_CH2.USART0_RX.DMA Request=USART0_RX
-DMA.USART0.DMA1_CH2.USART0_RX.Memory Address Generation=Incremental Address Mode
-DMA.USART0.DMA1_CH2.USART0_RX.Transfer Data Size Of Memory=8-bit
-DMA.USART0.DMA1_CH2.USART0_RX.Memory 1 Address=0x00000000
-DMA.USART0.DMA1_CH2.USART0_RX.Priority=Middle
-DMA.USART0.DMA1_CH2.USART0_RX.Channel=DMA1_CH2
-DMA.USART0.DMA1_CH2.USART0_RX.Switch Buffer Mode=Disable
-DMA.USART0.DMA1_CH2.USART0_RX.Peripheral Burst Type=Single
-DMA.USART0.DMA1_CH2.USART0_RX.Transfer Data Size Of Peripheral=8-bit
-DMA.USART0.DMA1_CH2.USART0_RX.Direction=Peripheral To Memory
-DMA.USART0.DMA1_CH2.USART0_RX.Memory Buffer Selection=Memory0
-DMA.USART0.DMA1_CH2.USART0_RX.Peripheral Address=0x40011004
-DMA.USART0.DMA1_CH2.USART0_RX.Transfer Number=0
-DMA.USART0.DMA1_CH2.USART0_RX.Memory 0 Address=0x00000000
-DMA.USART0.DMA1_CH2.USART0_RX.Multidata Transfer Mode=Disable
-DMA.USART0.DMA1_CH2.USART0_RX.Circular Mode=Disable
-DMA.USART0.DMA1_CH2.USART0_RX.Peripheral Address Generation=Fixed Address Mode
-DMA.USART0.DMA1_CH2.USART0_RX.FIFO Counter Critical Value=1 Word
-DMA.USART0.DMA1_CH2.USART0_RX.Memory Burst Type=Single
-DMA.USART0.DMA1_CH7.USART0_TX.DMA Request=USART0_TX
-DMA.USART0.DMA1_CH7.USART0_TX.Memory Address Generation=Incremental Address Mode
-DMA.USART0.DMA1_CH7.USART0_TX.Transfer Data Size Of Memory=8-bit
-DMA.USART0.DMA1_CH7.USART0_TX.Memory 1 Address=0x00000000
-DMA.USART0.DMA1_CH7.USART0_TX.Priority=Middle
-DMA.USART0.DMA1_CH7.USART0_TX.Channel=DMA1_CH7
-DMA.USART0.DMA1_CH7.USART0_TX.Switch Buffer Mode=Disable
-DMA.USART0.DMA1_CH7.USART0_TX.Peripheral Burst Type=Single
-DMA.USART0.DMA1_CH7.USART0_TX.Transfer Data Size Of Peripheral=8-bit
-DMA.USART0.DMA1_CH7.USART0_TX.Direction=Memory To Peripheral
-DMA.USART0.DMA1_CH7.USART0_TX.Memory Buffer Selection=Memory0
-DMA.USART0.DMA1_CH7.USART0_TX.Peripheral Address=0x40011004
-DMA.USART0.DMA1_CH7.USART0_TX.Transfer Number=0
-DMA.USART0.DMA1_CH7.USART0_TX.Memory 0 Address=0x00000000
-DMA.USART0.DMA1_CH7.USART0_TX.Multidata Transfer Mode=Disable
-DMA.USART0.DMA1_CH7.USART0_TX.Circular Mode=Disable
-DMA.USART0.DMA1_CH7.USART0_TX.Peripheral Address Generation=Fixed Address Mode
-DMA.USART0.DMA1_CH7.USART0_TX.FIFO Counter Critical Value=1 Word
-DMA.USART0.DMA1_CH7.USART0_TX.Memory Burst Type=Single
-DMA.USART1.DMA0_CH5.USART1_RX.DMA Request=USART1_RX
-DMA.USART1.DMA0_CH5.USART1_RX.Memory Address Generation=Incremental Address Mode
-DMA.USART1.DMA0_CH5.USART1_RX.Transfer Data Size Of Memory=8-bit
-DMA.USART1.DMA0_CH5.USART1_RX.Memory 1 Address=0x00000000
-DMA.USART1.DMA0_CH5.USART1_RX.Priority=Middle
-DMA.USART1.DMA0_CH5.USART1_RX.Channel=DMA0_CH5
-DMA.USART1.DMA0_CH5.USART1_RX.Switch Buffer Mode=Disable
-DMA.USART1.DMA0_CH5.USART1_RX.Peripheral Burst Type=Single
-DMA.USART1.DMA0_CH5.USART1_RX.Transfer Data Size Of Peripheral=8-bit
-DMA.USART1.DMA0_CH5.USART1_RX.Direction=Peripheral To Memory
-DMA.USART1.DMA0_CH5.USART1_RX.Memory Buffer Selection=Memory0
-DMA.USART1.DMA0_CH5.USART1_RX.Peripheral Address=0x40004404
-DMA.USART1.DMA0_CH5.USART1_RX.Transfer Number=0
-DMA.USART1.DMA0_CH5.USART1_RX.Memory 0 Address=0x00000000
-DMA.USART1.DMA0_CH5.USART1_RX.Multidata Transfer Mode=Disable
-DMA.USART1.DMA0_CH5.USART1_RX.Circular Mode=Disable
-DMA.USART1.DMA0_CH5.USART1_RX.Peripheral Address Generation=Fixed Address Mode
-DMA.USART1.DMA0_CH5.USART1_RX.FIFO Counter Critical Value=1 Word
-DMA.USART1.DMA0_CH5.USART1_RX.Memory Burst Type=Single
-DMA.USART1.DMA0_CH6.USART1_TX.DMA Request=USART1_TX
-DMA.USART1.DMA0_CH6.USART1_TX.Memory Address Generation=Incremental Address Mode
-DMA.USART1.DMA0_CH6.USART1_TX.Transfer Data Size Of Memory=8-bit
-DMA.USART1.DMA0_CH6.USART1_TX.Memory 1 Address=0x00000000
-DMA.USART1.DMA0_CH6.USART1_TX.Priority=Middle
-DMA.USART1.DMA0_CH6.USART1_TX.Channel=DMA0_CH6
-DMA.USART1.DMA0_CH6.USART1_TX.Switch Buffer Mode=Disable
-DMA.USART1.DMA0_CH6.USART1_TX.Peripheral Burst Type=Single
-DMA.USART1.DMA0_CH6.USART1_TX.Transfer Data Size Of Peripheral=8-bit
-DMA.USART1.DMA0_CH6.USART1_TX.Direction=Memory To Peripheral
-DMA.USART1.DMA0_CH6.USART1_TX.Memory Buffer Selection=Memory0
-DMA.USART1.DMA0_CH6.USART1_TX.Peripheral Address=0x40004404
-DMA.USART1.DMA0_CH6.USART1_TX.Transfer Number=0
-DMA.USART1.DMA0_CH6.USART1_TX.Memory 0 Address=0x00000000
-DMA.USART1.DMA0_CH6.USART1_TX.Multidata Transfer Mode=Disable
-DMA.USART1.DMA0_CH6.USART1_TX.Circular Mode=Disable
-DMA.USART1.DMA0_CH6.USART1_TX.Peripheral Address Generation=Fixed Address Mode
-DMA.USART1.DMA0_CH6.USART1_TX.FIFO Counter Critical Value=1 Word
-DMA.USART1.DMA0_CH6.USART1_TX.Memory Burst Type=Single
+DMA.ADC0.DMA1_CH4.DMA Request=ADC0
+DMA.ADC0.DMA1_CH4.Memory Address Generation=Incremental Address Mode
+DMA.ADC0.DMA1_CH4.Transfer Data Size Of Memory=16-bit
+DMA.ADC0.DMA1_CH4.Memory 1 Address=0x00000000
+DMA.ADC0.DMA1_CH4.Priority=High
+DMA.ADC0.DMA1_CH4.Channel=DMA1_CH4
+DMA.ADC0.DMA1_CH4.Switch Buffer Mode=Disable
+DMA.ADC0.DMA1_CH4.Peripheral Burst Type=Single
+DMA.ADC0.DMA1_CH4.Transfer Data Size Of Peripheral=16-bit
+DMA.ADC0.DMA1_CH4.Direction=Peripheral To Memory
+DMA.ADC0.DMA1_CH4.Memory Buffer Selection=Memory0
+DMA.ADC0.DMA1_CH4.Peripheral Address=0x4001204C
+DMA.ADC0.DMA1_CH4.Transfer Number=0
+DMA.ADC0.DMA1_CH4.Memory 0 Address=0x00000000
+DMA.ADC0.DMA1_CH4.Multidata Transfer Mode=Disable
+DMA.ADC0.DMA1_CH4.Circular Mode=Enable
+DMA.ADC0.DMA1_CH4.Peripheral Address Generation=Fixed Address Mode
+DMA.ADC0.DMA1_CH4.FIFO Counter Critical Value=1 Word
+DMA.ADC0.DMA1_CH4.Memory Burst Type=Single
+DMA.ADC2.DMA1_CH1.DMA Request=ADC2
+DMA.ADC2.DMA1_CH1.Memory Address Generation=Incremental Address Mode
+DMA.ADC2.DMA1_CH1.Transfer Data Size Of Memory=16-bit
+DMA.ADC2.DMA1_CH1.Memory 1 Address=0x00000000
+DMA.ADC2.DMA1_CH1.Priority=High
+DMA.ADC2.DMA1_CH1.Channel=DMA1_CH1
+DMA.ADC2.DMA1_CH1.Switch Buffer Mode=Disable
+DMA.ADC2.DMA1_CH1.Peripheral Burst Type=Single
+DMA.ADC2.DMA1_CH1.Transfer Data Size Of Peripheral=16-bit
+DMA.ADC2.DMA1_CH1.Direction=Peripheral To Memory
+DMA.ADC2.DMA1_CH1.Memory Buffer Selection=Memory0
+DMA.ADC2.DMA1_CH1.Peripheral Address=0x4001224C
+DMA.ADC2.DMA1_CH1.Transfer Number=0
+DMA.ADC2.DMA1_CH1.Memory 0 Address=0x00000000
+DMA.ADC2.DMA1_CH1.Multidata Transfer Mode=Disable
+DMA.ADC2.DMA1_CH1.Circular Mode=Enable
+DMA.ADC2.DMA1_CH1.Peripheral Address Generation=Fixed Address Mode
+DMA.ADC2.DMA1_CH1.FIFO Counter Critical Value=1 Word
+DMA.ADC2.DMA1_CH1.Memory Burst Type=Single
+DMA.SPI0.DMA1_CH0.DMA Request=SPI0_RX
+DMA.SPI0.DMA1_CH0.Memory Address Generation=Incremental Address Mode
+DMA.SPI0.DMA1_CH0.Transfer Data Size Of Memory=8-bit
+DMA.SPI0.DMA1_CH0.Memory 1 Address=0x00000000
+DMA.SPI0.DMA1_CH0.Priority=Middle
+DMA.SPI0.DMA1_CH0.Channel=DMA1_CH0
+DMA.SPI0.DMA1_CH0.Switch Buffer Mode=Disable
+DMA.SPI0.DMA1_CH0.Peripheral Burst Type=Single
+DMA.SPI0.DMA1_CH0.Transfer Data Size Of Peripheral=8-bit
+DMA.SPI0.DMA1_CH0.Direction=Peripheral To Memory
+DMA.SPI0.DMA1_CH0.Memory Buffer Selection=Memory0
+DMA.SPI0.DMA1_CH0.Peripheral Address=0x4001300C
+DMA.SPI0.DMA1_CH0.Transfer Number=0
+DMA.SPI0.DMA1_CH0.Memory 0 Address=0x00000000
+DMA.SPI0.DMA1_CH0.Multidata Transfer Mode=Disable
+DMA.SPI0.DMA1_CH0.Circular Mode=Disable
+DMA.SPI0.DMA1_CH0.Peripheral Address Generation=Fixed Address Mode
+DMA.SPI0.DMA1_CH0.FIFO Counter Critical Value=1 Word
+DMA.SPI0.DMA1_CH0.Memory Burst Type=Single
+DMA.SPI0.DMA1_CH3.DMA Request=SPI0_TX
+DMA.SPI0.DMA1_CH3.Memory Address Generation=Incremental Address Mode
+DMA.SPI0.DMA1_CH3.Transfer Data Size Of Memory=8-bit
+DMA.SPI0.DMA1_CH3.Memory 1 Address=0x00000000
+DMA.SPI0.DMA1_CH3.Priority=Middle
+DMA.SPI0.DMA1_CH3.Channel=DMA1_CH3
+DMA.SPI0.DMA1_CH3.Switch Buffer Mode=Disable
+DMA.SPI0.DMA1_CH3.Peripheral Burst Type=Single
+DMA.SPI0.DMA1_CH3.Transfer Data Size Of Peripheral=8-bit
+DMA.SPI0.DMA1_CH3.Direction=Memory To Peripheral
+DMA.SPI0.DMA1_CH3.Memory Buffer Selection=Memory0
+DMA.SPI0.DMA1_CH3.Peripheral Address=0x4001300C
+DMA.SPI0.DMA1_CH3.Transfer Number=0
+DMA.SPI0.DMA1_CH3.Memory 0 Address=0x00000000
+DMA.SPI0.DMA1_CH3.Multidata Transfer Mode=Disable
+DMA.SPI0.DMA1_CH3.Circular Mode=Disable
+DMA.SPI0.DMA1_CH3.Peripheral Address Generation=Fixed Address Mode
+DMA.SPI0.DMA1_CH3.FIFO Counter Critical Value=1 Word
+DMA.SPI0.DMA1_CH3.Memory Burst Type=Single
+DMA.SPI1.DMA0_CH3.DMA Request=SPI1_RX
+DMA.SPI1.DMA0_CH3.Memory Address Generation=Incremental Address Mode
+DMA.SPI1.DMA0_CH3.Transfer Data Size Of Memory=8-bit
+DMA.SPI1.DMA0_CH3.Memory 1 Address=0x00000000
+DMA.SPI1.DMA0_CH3.Priority=Middle
+DMA.SPI1.DMA0_CH3.Channel=DMA0_CH3
+DMA.SPI1.DMA0_CH3.Switch Buffer Mode=Disable
+DMA.SPI1.DMA0_CH3.Peripheral Burst Type=Single
+DMA.SPI1.DMA0_CH3.Transfer Data Size Of Peripheral=8-bit
+DMA.SPI1.DMA0_CH3.Direction=Peripheral To Memory
+DMA.SPI1.DMA0_CH3.Memory Buffer Selection=Memory0
+DMA.SPI1.DMA0_CH3.Peripheral Address=0x4000380C
+DMA.SPI1.DMA0_CH3.Transfer Number=0
+DMA.SPI1.DMA0_CH3.Memory 0 Address=0x00000000
+DMA.SPI1.DMA0_CH3.Multidata Transfer Mode=Disable
+DMA.SPI1.DMA0_CH3.Circular Mode=Disable
+DMA.SPI1.DMA0_CH3.Peripheral Address Generation=Fixed Address Mode
+DMA.SPI1.DMA0_CH3.FIFO Counter Critical Value=1 Word
+DMA.SPI1.DMA0_CH3.Memory Burst Type=Single
+DMA.SPI1.DMA0_CH4.DMA Request=SPI1_TX
+DMA.SPI1.DMA0_CH4.Memory Address Generation=Incremental Address Mode
+DMA.SPI1.DMA0_CH4.Transfer Data Size Of Memory=8-bit
+DMA.SPI1.DMA0_CH4.Memory 1 Address=0x00000000
+DMA.SPI1.DMA0_CH4.Priority=Middle
+DMA.SPI1.DMA0_CH4.Channel=DMA0_CH4
+DMA.SPI1.DMA0_CH4.Switch Buffer Mode=Disable
+DMA.SPI1.DMA0_CH4.Peripheral Burst Type=Single
+DMA.SPI1.DMA0_CH4.Transfer Data Size Of Peripheral=8-bit
+DMA.SPI1.DMA0_CH4.Direction=Memory To Peripheral
+DMA.SPI1.DMA0_CH4.Memory Buffer Selection=Memory0
+DMA.SPI1.DMA0_CH4.Peripheral Address=0x4000380C
+DMA.SPI1.DMA0_CH4.Transfer Number=0
+DMA.SPI1.DMA0_CH4.Memory 0 Address=0x00000000
+DMA.SPI1.DMA0_CH4.Multidata Transfer Mode=Disable
+DMA.SPI1.DMA0_CH4.Circular Mode=Disable
+DMA.SPI1.DMA0_CH4.Peripheral Address Generation=Fixed Address Mode
+DMA.SPI1.DMA0_CH4.FIFO Counter Critical Value=1 Word
+DMA.SPI1.DMA0_CH4.Memory Burst Type=Single
+DMA.SPI2.DMA0_CH0.DMA Request=SPI2_RX
+DMA.SPI2.DMA0_CH0.Memory Address Generation=Incremental Address Mode
+DMA.SPI2.DMA0_CH0.Transfer Data Size Of Memory=8-bit
+DMA.SPI2.DMA0_CH0.Memory 1 Address=0x00000000
+DMA.SPI2.DMA0_CH0.Priority=Middle
+DMA.SPI2.DMA0_CH0.Channel=DMA0_CH0
+DMA.SPI2.DMA0_CH0.Switch Buffer Mode=Disable
+DMA.SPI2.DMA0_CH0.Peripheral Burst Type=Single
+DMA.SPI2.DMA0_CH0.Transfer Data Size Of Peripheral=8-bit
+DMA.SPI2.DMA0_CH0.Direction=Peripheral To Memory
+DMA.SPI2.DMA0_CH0.Memory Buffer Selection=Memory0
+DMA.SPI2.DMA0_CH0.Peripheral Address=0x40003C0C
+DMA.SPI2.DMA0_CH0.Transfer Number=0
+DMA.SPI2.DMA0_CH0.Memory 0 Address=0x00000000
+DMA.SPI2.DMA0_CH0.Multidata Transfer Mode=Disable
+DMA.SPI2.DMA0_CH0.Circular Mode=Disable
+DMA.SPI2.DMA0_CH0.Peripheral Address Generation=Fixed Address Mode
+DMA.SPI2.DMA0_CH0.FIFO Counter Critical Value=1 Word
+DMA.SPI2.DMA0_CH0.Memory Burst Type=Single
+DMA.SPI2.DMA0_CH7.DMA Request=SPI2_TX
+DMA.SPI2.DMA0_CH7.Memory Address Generation=Incremental Address Mode
+DMA.SPI2.DMA0_CH7.Transfer Data Size Of Memory=8-bit
+DMA.SPI2.DMA0_CH7.Memory 1 Address=0x00000000
+DMA.SPI2.DMA0_CH7.Priority=Middle
+DMA.SPI2.DMA0_CH7.Channel=DMA0_CH7
+DMA.SPI2.DMA0_CH7.Switch Buffer Mode=Disable
+DMA.SPI2.DMA0_CH7.Peripheral Burst Type=Single
+DMA.SPI2.DMA0_CH7.Transfer Data Size Of Peripheral=8-bit
+DMA.SPI2.DMA0_CH7.Direction=Memory To Peripheral
+DMA.SPI2.DMA0_CH7.Memory Buffer Selection=Memory0
+DMA.SPI2.DMA0_CH7.Peripheral Address=0x40003C0C
+DMA.SPI2.DMA0_CH7.Transfer Number=0
+DMA.SPI2.DMA0_CH7.Memory 0 Address=0x00000000
+DMA.SPI2.DMA0_CH7.Multidata Transfer Mode=Disable
+DMA.SPI2.DMA0_CH7.Circular Mode=Disable
+DMA.SPI2.DMA0_CH7.Peripheral Address Generation=Fixed Address Mode
+DMA.SPI2.DMA0_CH7.FIFO Counter Critical Value=1 Word
+DMA.SPI2.DMA0_CH7.Memory Burst Type=Single
+DMA.USART0.DMA1_CH2.DMA Request=USART0_RX
+DMA.USART0.DMA1_CH2.Memory Address Generation=Incremental Address Mode
+DMA.USART0.DMA1_CH2.Transfer Data Size Of Memory=8-bit
+DMA.USART0.DMA1_CH2.Memory 1 Address=0x00000000
+DMA.USART0.DMA1_CH2.Priority=Middle
+DMA.USART0.DMA1_CH2.Channel=DMA1_CH2
+DMA.USART0.DMA1_CH2.Switch Buffer Mode=Disable
+DMA.USART0.DMA1_CH2.Peripheral Burst Type=Single
+DMA.USART0.DMA1_CH2.Transfer Data Size Of Peripheral=8-bit
+DMA.USART0.DMA1_CH2.Direction=Peripheral To Memory
+DMA.USART0.DMA1_CH2.Memory Buffer Selection=Memory0
+DMA.USART0.DMA1_CH2.Peripheral Address=0x40011004
+DMA.USART0.DMA1_CH2.Transfer Number=0
+DMA.USART0.DMA1_CH2.Memory 0 Address=0x00000000
+DMA.USART0.DMA1_CH2.Multidata Transfer Mode=Disable
+DMA.USART0.DMA1_CH2.Circular Mode=Disable
+DMA.USART0.DMA1_CH2.Peripheral Address Generation=Fixed Address Mode
+DMA.USART0.DMA1_CH2.FIFO Counter Critical Value=1 Word
+DMA.USART0.DMA1_CH2.Memory Burst Type=Single
+DMA.USART0.DMA1_CH7.DMA Request=USART0_TX
+DMA.USART0.DMA1_CH7.Memory Address Generation=Incremental Address Mode
+DMA.USART0.DMA1_CH7.Transfer Data Size Of Memory=8-bit
+DMA.USART0.DMA1_CH7.Memory 1 Address=0x00000000
+DMA.USART0.DMA1_CH7.Priority=Middle
+DMA.USART0.DMA1_CH7.Channel=DMA1_CH7
+DMA.USART0.DMA1_CH7.Switch Buffer Mode=Disable
+DMA.USART0.DMA1_CH7.Peripheral Burst Type=Single
+DMA.USART0.DMA1_CH7.Transfer Data Size Of Peripheral=8-bit
+DMA.USART0.DMA1_CH7.Direction=Memory To Peripheral
+DMA.USART0.DMA1_CH7.Memory Buffer Selection=Memory0
+DMA.USART0.DMA1_CH7.Peripheral Address=0x40011004
+DMA.USART0.DMA1_CH7.Transfer Number=0
+DMA.USART0.DMA1_CH7.Memory 0 Address=0x00000000
+DMA.USART0.DMA1_CH7.Multidata Transfer Mode=Disable
+DMA.USART0.DMA1_CH7.Circular Mode=Disable
+DMA.USART0.DMA1_CH7.Peripheral Address Generation=Fixed Address Mode
+DMA.USART0.DMA1_CH7.FIFO Counter Critical Value=1 Word
+DMA.USART0.DMA1_CH7.Memory Burst Type=Single
+DMA.USART1.DMA0_CH5.DMA Request=USART1_RX
+DMA.USART1.DMA0_CH5.Memory Address Generation=Incremental Address Mode
+DMA.USART1.DMA0_CH5.Transfer Data Size Of Memory=8-bit
+DMA.USART1.DMA0_CH5.Memory 1 Address=0x00000000
+DMA.USART1.DMA0_CH5.Priority=Middle
+DMA.USART1.DMA0_CH5.Channel=DMA0_CH5
+DMA.USART1.DMA0_CH5.Switch Buffer Mode=Disable
+DMA.USART1.DMA0_CH5.Peripheral Burst Type=Single
+DMA.USART1.DMA0_CH5.Transfer Data Size Of Peripheral=8-bit
+DMA.USART1.DMA0_CH5.Direction=Peripheral To Memory
+DMA.USART1.DMA0_CH5.Memory Buffer Selection=Memory0
+DMA.USART1.DMA0_CH5.Peripheral Address=0x40004404
+DMA.USART1.DMA0_CH5.Transfer Number=0
+DMA.USART1.DMA0_CH5.Memory 0 Address=0x00000000
+DMA.USART1.DMA0_CH5.Multidata Transfer Mode=Disable
+DMA.USART1.DMA0_CH5.Circular Mode=Disable
+DMA.USART1.DMA0_CH5.Peripheral Address Generation=Fixed Address Mode
+DMA.USART1.DMA0_CH5.FIFO Counter Critical Value=1 Word
+DMA.USART1.DMA0_CH5.Memory Burst Type=Single
+DMA.USART1.DMA0_CH6.DMA Request=USART1_TX
+DMA.USART1.DMA0_CH6.Memory Address Generation=Incremental Address Mode
+DMA.USART1.DMA0_CH6.Transfer Data Size Of Memory=8-bit
+DMA.USART1.DMA0_CH6.Memory 1 Address=0x00000000
+DMA.USART1.DMA0_CH6.Priority=Middle
+DMA.USART1.DMA0_CH6.Channel=DMA0_CH6
+DMA.USART1.DMA0_CH6.Switch Buffer Mode=Disable
+DMA.USART1.DMA0_CH6.Peripheral Burst Type=Single
+DMA.USART1.DMA0_CH6.Transfer Data Size Of Peripheral=8-bit
+DMA.USART1.DMA0_CH6.Direction=Memory To Peripheral
+DMA.USART1.DMA0_CH6.Memory Buffer Selection=Memory0
+DMA.USART1.DMA0_CH6.Peripheral Address=0x40004404
+DMA.USART1.DMA0_CH6.Transfer Number=0
+DMA.USART1.DMA0_CH6.Memory 0 Address=0x00000000
+DMA.USART1.DMA0_CH6.Multidata Transfer Mode=Disable
+DMA.USART1.DMA0_CH6.Circular Mode=Disable
+DMA.USART1.DMA0_CH6.Peripheral Address Generation=Fixed Address Mode
+DMA.USART1.DMA0_CH6.FIFO Counter Critical Value=1 Word
+DMA.USART1.DMA0_CH6.Memory Burst Type=Single
 
 [<GPIOConfigContent>]
 GPIOCONFIG.CONFIGINFO.SPI2.PC12.UserLabel=MCU_HV_SPI_MOSI

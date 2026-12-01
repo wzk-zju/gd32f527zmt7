@@ -41,9 +41,6 @@
               <targetPlatform archList="all" binaryParser="org.eclipse.cdt.core.ELF" id="com.gigadevice.mbs.arm.targetPlatform.2054850244" isAbstract="false" osList="all" superClass="com.gigadevice.mbs.arm.targetPlatform"/>  
               <builder buildPath="${workspace_loc:/${ProjName}}/GD ARM MCU Debug" id="com.gigadevice.mbs.arm.builder.1543810631" keepEnvironmentInBuildfile="false" managedBuildOn="true" name="Gnu Make Builder" superClass="com.gigadevice.mbs.arm.builder"/>  
               <tool id="com.gigadevice.mbs.arm.tool.CCompiler.449769803" name="GD ARM MCU C Compiler" superClass="com.gigadevice.mbs.arm.tool.CCompiler"> 
-                <option IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false" id="com.gigadevice.mbs.arm.option.CCompiler.includes.files.180429773" name="Include files (-include)" superClass="com.gigadevice.mbs.arm.option.CCompiler.includes.files" useByScannerDiscovery="true" valueType="includeFiles"> 
-                  <listOptionValue builtIn="false" value="&quot;../src/bsp/bsp_port.h&quot;"/> 
-                </option>  
                 <option IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false" id="com.gigadevice.mbs.arm.option.CCompiler.includes.paths.763912231" name="Include paths (-I)" superClass="com.gigadevice.mbs.arm.option.CCompiler.includes.paths" useByScannerDiscovery="true" valueType="includePath"> 
 <listOptionValue builtIn="false" value="&quot;../MiddleWares/Third_Party/FreeRTOS-11.1.0/include&quot;"/>
 <listOptionValue builtIn="false" value="&quot;../MiddleWares/Third_Party/FreeRTOS-11.1.0/portable/GCC/ARM_CM33_NTZ&quot;"/>
@@ -181,9 +178,6 @@
               <targetPlatform archList="all" binaryParser="org.eclipse.cdt.core.ELF" id="com.gigadevice.mbs.arm.targetPlatform.508042264" isAbstract="false" osList="all" superClass="com.gigadevice.mbs.arm.targetPlatform"/>  
               <builder buildPath="${workspace_loc:/${ProjName}}/GD ARM MCU Release" id="com.gigadevice.mbs.arm.builder.1479955518" keepEnvironmentInBuildfile="false" managedBuildOn="true" name="Gnu Make Builder" superClass="com.gigadevice.mbs.arm.builder"/>  
               <tool id="com.gigadevice.mbs.arm.tool.CCompiler.337327002" name="GD ARM MCU C Compiler" superClass="com.gigadevice.mbs.arm.tool.CCompiler"> 
-                <option IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false" id="com.gigadevice.mbs.arm.option.CCompiler.includes.files.180429772" name="Include files (-include)" superClass="com.gigadevice.mbs.arm.option.CCompiler.includes.files" useByScannerDiscovery="true" valueType="includeFiles"> 
-                  <listOptionValue builtIn="false" value="&quot;../src/bsp/bsp_port.h&quot;"/> 
-                </option>  
                 <option IS_BUILTIN_EMPTY="false" IS_VALUE_EMPTY="false" id="com.gigadevice.mbs.arm.option.CCompiler.includes.paths.665815976" name="Include paths (-I)" superClass="com.gigadevice.mbs.arm.option.CCompiler.includes.paths" useByScannerDiscovery="true" valueType="includePath"> 
 <listOptionValue builtIn="false" value="&quot;../MiddleWares/Third_Party/FreeRTOS-11.1.0/include&quot;"/>
 <listOptionValue builtIn="false" value="&quot;../MiddleWares/Third_Party/FreeRTOS-11.1.0/portable/GCC/ARM_CM33_NTZ&quot;"/>

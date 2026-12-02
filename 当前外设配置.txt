@@ -30,23 +30,24 @@ ADC0：12bit右对齐，扫描IN3/IN4，2个rank；ADC2：扫描IN0/4/5/6/7/8/9/
 CAN0/1：普通模式，50MHz时钟，Prescaler9、SJW1、BS1=3、BS2=2；实际约
 925925.93bit/s，沿用原值，接实际总线前需按对端速率配置；无接收过滤器。
 自动重传/离线恢复/唤醒/时间触发均关闭，CAN1过滤器起始bank14，无CAN DMA。
-I2C0/1：100kHz、7bit、own address0、duty2，开漏上拉；模拟滤波开、数字滤波关，
+I2C0/1/2：100kHz、7bit、own address0、duty2，开漏；I2C2 使用板上 4.7 kΩ 上拉。模拟滤波开、数字滤波关，
 SCL拉伸开，ACK初始关，PEC/双地址/广播关；没有事务驱动和从机地址配置。
 SPI0/1/2：全双工主机、8bit、MSB、模式0、软件NSS、/2，SCK25MHz，无CRC/TI。
-USART0/1：115200、8N1、RX/TX开、16倍过采样、3位采样、LSB、无流控/反相。
+USART0/1/5：115200、8N1、RX/TX开、16倍过采样、3位采样、LSB、无流控/反相。
 所有引脚AF/上下拉/输出档位和初始化参数见下表与.gdc配置。
 NVIC：4位抢占/0位子优先级；ENET=5，新外设/DMA=6，I2C=7，SysTick=15，ECC=0。
 SVC初始0；PendSV初始0，RTOS启动后置15。FromISR API只允许优先级数值>=5。
 新配置的NVIC通路已打开，但ADC/CAN/I2C/SPI/USART及通用DMA中断源仍关闭，
 ISR入口为空，尚未实现业务收发；没有GPIO EXTI。
-12路通用DMA全部在初始化后保持关闭，长度0、内存地址0，等待驱动准备缓冲区。
-ADC DMA16bit/高优先级/循环；SPI、USART0和I2C0 DMA8bit/中优先级/单次；固定外设地址，
+15路通用DMA全部在初始化后保持关闭，长度0、内存地址0，等待驱动准备缓冲区。
+ADC DMA16bit/高优先级/循环；SPI、USART0/5和I2C0/2 DMA8bit/中优先级/单次；固定外设地址，
 内存递增，双缓冲/FIFO多数据关闭，单次burst。通道及全部参数以.gdc附录为准。
 ADC0=DMA1_CH4；ADC2=DMA1_CH1；SPI0_RX/TX=DMA1_CH0/3；SPI1_RX/TX=DMA0_CH3/4；
-SPI2_RX/TX=DMA0_CH0/7；USART0_RX/TX=DMA1_CH2/7；I2C0_RX/TX=DMA0_CH5/6（SUBPERI1）。
-DMA0空闲CH1/2，DMA1空闲CH5/6。USART1和I2C1保留外设及中断配置，不分配DMA。
+SPI2_RX/TX=DMA0_CH0/7；USART0_RX/TX=DMA1_CH5/7；I2C0_RX/TX=DMA0_CH5/6（SUBPERI1）。
+USART5_RX/TX=DMA1_CH2/6（SUBPERI5）；I2C2_RX=DMA0_CH2（SUBPERI3）。
+仅 DMA0_CH1 空闲。USART1 和 I2C1 保留外设及中断配置，未分配 DMA。新增 DMA 通道的 NVIC 已启用，USART5 和 I2C2 本体 NVIC 配置沿用原值。
 2026-12-01：将 DMA 配置改为 EB 1.5.11 对 GD32F527 的表格保存格式。
-在 Configuration > General > DMA 可查看 12 路请求，各外设的 DMA Settings
+在 Configuration > General > DMA 可查看 15 路请求，各外设的 DMA Settings
 可查看各自的请求。若已打开 .gdc，关闭配置页后重新打开以重新读取磁盘内容。
 ENET自带DMA独立于以上通道：普通链式描述符，RX/TX各5项，每缓冲1524字节；
 固定32beat，RX:TX仲裁2:1，收发store-and-forward；MAC/DMA由原SDK配置。
@@ -68,12 +69,14 @@ PA4 | ADC01_IN4 | PCB_ID2 | GPIO_MODE_ANALOG/GPIO_PUPD_NONE | - | - | -
 PA5 | GPIO_Input | MCU_FUSE2_DI | GPIO_MODE_INPUT/GPIO_PUPD_NONE | - | - | -
 PA6 | GPIO_Input | MCU_Fr_WRN | GPIO_MODE_INPUT/GPIO_PUPD_NONE | - | - | -
 PA7 | ENET_RMII_CRS_DV | - | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_MAX | GPIO_AF_11 | -
+PA8 | I2C2_SCL | MCU_ADC_SCL | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_OD/GPIO_OSPEED_50MHZ | GPIO_AF_4 | -
 PA9 | GPIO_Output | MCU_ADDR_DO | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
 PA10 | GPIO_Output | MCU_HSD_DSEL4 | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
 PA11 | CAN0_RX | MCU_RKCAN_RX | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | GPIO_AF_9 | -
 PA12 | CAN0_TX | MCU_RKCAN_TX | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | GPIO_AF_9 | -
 PA13 | SWDIO | - | 专用/调试功能/- | - | - | -
 PA14 | SWCLK | - | 专用/调试功能/- | - | - | -
+PA15 | GPIO_Output | MCU_HV_SPI_CS | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | HIGH
 PB0 | GPIO_Output | MCU_RMII_RESET | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
 PB1 | GPIO_Input | MCU_DI_RSV1 | GPIO_MODE_INPUT/GPIO_PUPD_NONE | - | - | -
 PB2 | GPIO_Input | MCU_Fr_Act | GPIO_MODE_INPUT/GPIO_PUPD_NONE | - | - | -
@@ -96,6 +99,10 @@ PC2 | ADC012_IN12 | MCU_AIN2 | GPIO_MODE_ANALOG/GPIO_PUPD_NONE | - | - | -
 PC3 | ADC012_IN13 | MCU_AIN3 | GPIO_MODE_ANALOG/GPIO_PUPD_NONE | - | - | -
 PC4 | ENET_RMII_RXD0 | - | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_MAX | GPIO_AF_11 | -
 PC5 | ENET_RMII_RXD1 | - | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_MAX | GPIO_AF_11 | -
+PC6 | USART5_TX | MCU_RS485_2TX | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | GPIO_AF_8 | -
+PC7 | USART5_RX | MCU_RS485_2RX | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | GPIO_AF_8 | -
+PC8 | GPIO_Output | MCU_RS485_2ROE | GPIO_MODE_OUTPUT/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | - | LOW
+PC9 | I2C2_SDA | MCU_ADC_SDA | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_OD/GPIO_OSPEED_50MHZ | GPIO_AF_4 | -
 PC10 | SPI2_SCK | MCU_HV_SPI_SCLK | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | GPIO_AF_6 | -
 PC11 | SPI2_MISO | MCU_HV_SPI_MISO | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | GPIO_AF_6 | -
 PC12 | SPI2_MOSI | MCU_HV_SPI_MOSI | GPIO_MODE_AF/GPIO_PUPD_NONE | GPIO_OTYPE_PP/GPIO_OSPEED_50MHZ | GPIO_AF_6 | -
@@ -179,6 +186,26 @@ MCUPartNo=GD32F527ZMT7
 FwlibType=Standard
 
 [<PeriandPinContent>]
+PINOUT.PERIPHERAL.NODE.USART5.Mode=Asynchronous
+PINOUT.PERIPHERAL.NODE.I2C2.Mode=I2C
+PIN.PC6.Signal=USART5_TX
+PIN.PC6.Type=AUTOMATIC
+PIN.PC6.Peri=USART5
+PIN.PC7.Signal=USART5_RX
+PIN.PC7.Type=AUTOMATIC
+PIN.PC7.Peri=USART5
+PIN.PC9.Signal=I2C2_SDA
+PIN.PC9.Type=AUTOMATIC
+PIN.PC9.Peri=I2C2
+PIN.PA8.Signal=I2C2_SCL
+PIN.PA8.Type=AUTOMATIC
+PIN.PA8.Peri=I2C2
+PIN.PA15.Signal=GPIO_Output
+PIN.PA15.Type=MANUAL
+PIN.PA15.Peri=GPIO
+PIN.PC8.Signal=GPIO_Output
+PIN.PC8.Type=MANUAL
+PIN.PC8.Peri=GPIO
 PINOUT.PERIPHERAL.NODE.SPI2.Mode=Full-Duplex Master
 PINOUT.PERIPHERAL.NODE.SPI0.Mode=Full-Duplex Master
 PINOUT.PERIPHERAL.NODE.SPI1.Mode=Full-Duplex Master
@@ -584,6 +611,63 @@ GENERALCONGIG.LWIPOptionFunctionConfiguration.LWIP_LWIPEnable_TRUELWIPOptionFunc
 GENERALCONGIG.LWIPInformation.LWIP_LWIPEnable_TRUELWIPInformation##LWIPDependencyFreeRTOS=Enable
 
 [<DMAConfigContent>]
+DMA.I2C2.DMA0_CH2.DMA Request=I2C2_RX
+DMA.I2C2.DMA0_CH2.Memory Address Generation=Incremental Address Mode
+DMA.I2C2.DMA0_CH2.Transfer Data Size Of Memory=8-bit
+DMA.I2C2.DMA0_CH2.Memory 1 Address=0x00000000
+DMA.I2C2.DMA0_CH2.Priority=Middle
+DMA.I2C2.DMA0_CH2.Channel=DMA0_CH2
+DMA.I2C2.DMA0_CH2.Switch Buffer Mode=Disable
+DMA.I2C2.DMA0_CH2.Peripheral Burst Type=Single
+DMA.I2C2.DMA0_CH2.Transfer Data Size Of Peripheral=8-bit
+DMA.I2C2.DMA0_CH2.Direction=Peripheral To Memory
+DMA.I2C2.DMA0_CH2.Memory Buffer Selection=Memory0
+DMA.I2C2.DMA0_CH2.Peripheral Address=0x40005C10
+DMA.I2C2.DMA0_CH2.Transfer Number=0
+DMA.I2C2.DMA0_CH2.Memory 0 Address=0x00000000
+DMA.I2C2.DMA0_CH2.Multidata Transfer Mode=Disable
+DMA.I2C2.DMA0_CH2.Circular Mode=Disable
+DMA.I2C2.DMA0_CH2.Peripheral Address Generation=Fixed Address Mode
+DMA.I2C2.DMA0_CH2.FIFO Counter Critical Value=1 Word
+DMA.I2C2.DMA0_CH2.Memory Burst Type=Single
+DMA.USART5.DMA1_CH2.DMA Request=USART5_RX
+DMA.USART5.DMA1_CH2.Memory Address Generation=Incremental Address Mode
+DMA.USART5.DMA1_CH2.Transfer Data Size Of Memory=8-bit
+DMA.USART5.DMA1_CH2.Memory 1 Address=0x00000000
+DMA.USART5.DMA1_CH2.Priority=Middle
+DMA.USART5.DMA1_CH2.Channel=DMA1_CH2
+DMA.USART5.DMA1_CH2.Switch Buffer Mode=Disable
+DMA.USART5.DMA1_CH2.Peripheral Burst Type=Single
+DMA.USART5.DMA1_CH2.Transfer Data Size Of Peripheral=8-bit
+DMA.USART5.DMA1_CH2.Direction=Peripheral To Memory
+DMA.USART5.DMA1_CH2.Memory Buffer Selection=Memory0
+DMA.USART5.DMA1_CH2.Peripheral Address=0x40011404
+DMA.USART5.DMA1_CH2.Transfer Number=0
+DMA.USART5.DMA1_CH2.Memory 0 Address=0x00000000
+DMA.USART5.DMA1_CH2.Multidata Transfer Mode=Disable
+DMA.USART5.DMA1_CH2.Circular Mode=Disable
+DMA.USART5.DMA1_CH2.Peripheral Address Generation=Fixed Address Mode
+DMA.USART5.DMA1_CH2.FIFO Counter Critical Value=1 Word
+DMA.USART5.DMA1_CH2.Memory Burst Type=Single
+DMA.USART5.DMA1_CH6.DMA Request=USART5_TX
+DMA.USART5.DMA1_CH6.Memory Address Generation=Incremental Address Mode
+DMA.USART5.DMA1_CH6.Transfer Data Size Of Memory=8-bit
+DMA.USART5.DMA1_CH6.Memory 1 Address=0x00000000
+DMA.USART5.DMA1_CH6.Priority=Middle
+DMA.USART5.DMA1_CH6.Channel=DMA1_CH6
+DMA.USART5.DMA1_CH6.Switch Buffer Mode=Disable
+DMA.USART5.DMA1_CH6.Peripheral Burst Type=Single
+DMA.USART5.DMA1_CH6.Transfer Data Size Of Peripheral=8-bit
+DMA.USART5.DMA1_CH6.Direction=Memory To Peripheral
+DMA.USART5.DMA1_CH6.Memory Buffer Selection=Memory0
+DMA.USART5.DMA1_CH6.Peripheral Address=0x40011404
+DMA.USART5.DMA1_CH6.Transfer Number=0
+DMA.USART5.DMA1_CH6.Memory 0 Address=0x00000000
+DMA.USART5.DMA1_CH6.Multidata Transfer Mode=Disable
+DMA.USART5.DMA1_CH6.Circular Mode=Disable
+DMA.USART5.DMA1_CH6.Peripheral Address Generation=Fixed Address Mode
+DMA.USART5.DMA1_CH6.FIFO Counter Critical Value=1 Word
+DMA.USART5.DMA1_CH6.Memory Burst Type=Single
 DMA.ADC0.DMA1_CH4.DMA Request=ADC0
 DMA.ADC0.DMA1_CH4.Memory Address Generation=Incremental Address Mode
 DMA.ADC0.DMA1_CH4.Transfer Data Size Of Memory=16-bit
@@ -736,25 +820,25 @@ DMA.SPI2.DMA0_CH7.Circular Mode=Disable
 DMA.SPI2.DMA0_CH7.Peripheral Address Generation=Fixed Address Mode
 DMA.SPI2.DMA0_CH7.FIFO Counter Critical Value=1 Word
 DMA.SPI2.DMA0_CH7.Memory Burst Type=Single
-DMA.USART0.DMA1_CH2.DMA Request=USART0_RX
-DMA.USART0.DMA1_CH2.Memory Address Generation=Incremental Address Mode
-DMA.USART0.DMA1_CH2.Transfer Data Size Of Memory=8-bit
-DMA.USART0.DMA1_CH2.Memory 1 Address=0x00000000
-DMA.USART0.DMA1_CH2.Priority=Middle
-DMA.USART0.DMA1_CH2.Channel=DMA1_CH2
-DMA.USART0.DMA1_CH2.Switch Buffer Mode=Disable
-DMA.USART0.DMA1_CH2.Peripheral Burst Type=Single
-DMA.USART0.DMA1_CH2.Transfer Data Size Of Peripheral=8-bit
-DMA.USART0.DMA1_CH2.Direction=Peripheral To Memory
-DMA.USART0.DMA1_CH2.Memory Buffer Selection=Memory0
-DMA.USART0.DMA1_CH2.Peripheral Address=0x40011004
-DMA.USART0.DMA1_CH2.Transfer Number=0
-DMA.USART0.DMA1_CH2.Memory 0 Address=0x00000000
-DMA.USART0.DMA1_CH2.Multidata Transfer Mode=Disable
-DMA.USART0.DMA1_CH2.Circular Mode=Disable
-DMA.USART0.DMA1_CH2.Peripheral Address Generation=Fixed Address Mode
-DMA.USART0.DMA1_CH2.FIFO Counter Critical Value=1 Word
-DMA.USART0.DMA1_CH2.Memory Burst Type=Single
+DMA.USART0.DMA1_CH5.DMA Request=USART0_RX
+DMA.USART0.DMA1_CH5.Memory Address Generation=Incremental Address Mode
+DMA.USART0.DMA1_CH5.Transfer Data Size Of Memory=8-bit
+DMA.USART0.DMA1_CH5.Memory 1 Address=0x00000000
+DMA.USART0.DMA1_CH5.Priority=Middle
+DMA.USART0.DMA1_CH5.Channel=DMA1_CH5
+DMA.USART0.DMA1_CH5.Switch Buffer Mode=Disable
+DMA.USART0.DMA1_CH5.Peripheral Burst Type=Single
+DMA.USART0.DMA1_CH5.Transfer Data Size Of Peripheral=8-bit
+DMA.USART0.DMA1_CH5.Direction=Peripheral To Memory
+DMA.USART0.DMA1_CH5.Memory Buffer Selection=Memory0
+DMA.USART0.DMA1_CH5.Peripheral Address=0x40011004
+DMA.USART0.DMA1_CH5.Transfer Number=0
+DMA.USART0.DMA1_CH5.Memory 0 Address=0x00000000
+DMA.USART0.DMA1_CH5.Multidata Transfer Mode=Disable
+DMA.USART0.DMA1_CH5.Circular Mode=Disable
+DMA.USART0.DMA1_CH5.Peripheral Address Generation=Fixed Address Mode
+DMA.USART0.DMA1_CH5.FIFO Counter Critical Value=1 Word
+DMA.USART0.DMA1_CH5.Memory Burst Type=Single
 DMA.USART0.DMA1_CH7.DMA Request=USART0_TX
 DMA.USART0.DMA1_CH7.Memory Address Generation=Incremental Address Mode
 DMA.USART0.DMA1_CH7.Transfer Data Size Of Memory=8-bit
@@ -814,6 +898,26 @@ DMA.I2C0.DMA0_CH6.FIFO Counter Critical Value=1 Word
 DMA.I2C0.DMA0_CH6.Memory Burst Type=Single
 
 [<GPIOConfigContent>]
+GPIOCONFIG.CONFIGINFO.GPIO.PA15.OutputLevel=High
+GPIOCONFIG.CONFIGINFO.GPIO.PA15.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PA15.UserLabel=MCU_HV_SPI_CS
+GPIOCONFIG.CONFIGINFO.GPIO.PA15.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PA15.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.GPIO.PC8.OutputLevel=Low
+GPIOCONFIG.CONFIGINFO.GPIO.PC8.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.GPIO.PC8.UserLabel=MCU_RS485_2ROE
+GPIOCONFIG.CONFIGINFO.GPIO.PC8.GPIOMode=Output Push Pull
+GPIOCONFIG.CONFIGINFO.GPIO.PC8.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.I2C2.PA8.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.I2C2.PA8.UserLabel=MCU_ADC_SCL
+GPIOCONFIG.CONFIGINFO.I2C2.PA8.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.I2C2.PC9.PullUpDown=No Pull-Up And No Pull-Down
+GPIOCONFIG.CONFIGINFO.I2C2.PC9.UserLabel=MCU_ADC_SDA
+GPIOCONFIG.CONFIGINFO.I2C2.PC9.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.USART5.PC7.UserLabel=MCU_RS485_2RX
+GPIOCONFIG.CONFIGINFO.USART5.PC7.ModifyFlag=TRUE
+GPIOCONFIG.CONFIGINFO.USART5.PC6.UserLabel=MCU_RS485_2TX
+GPIOCONFIG.CONFIGINFO.USART5.PC6.ModifyFlag=TRUE
 GPIOCONFIG.CONFIGINFO.SPI2.PC12.UserLabel=MCU_HV_SPI_MOSI
 GPIOCONFIG.CONFIGINFO.SPI2.PC12.ModifyFlag=TRUE
 GPIOCONFIG.CONFIGINFO.SPI2.PC11.UserLabel=MCU_HV_SPI_MISO
@@ -1144,6 +1248,15 @@ GPIOCONFIG.CONFIGINFO.CAN0.PA12.UserLabel=MCU_RKCAN_TX
 GPIOCONFIG.CONFIGINFO.CAN0.PA12.ModifyFlag=TRUE
 
 [<NVICConfigContent>]
+NVIC.DMA0 Channel2 Global Interrupt##Enabled=TRUE
+NVIC.DMA0 Channel2 Global Interrupt##PreemptionPriority=6
+NVIC.DMA0 Channel2 Global Interrupt##SubPriority=0
+NVIC.DMA1 Channel5 Global Interrupt##Enabled=TRUE
+NVIC.DMA1 Channel5 Global Interrupt##PreemptionPriority=6
+NVIC.DMA1 Channel5 Global Interrupt##SubPriority=0
+NVIC.DMA1 Channel6 Global Interrupt##Enabled=TRUE
+NVIC.DMA1 Channel6 Global Interrupt##PreemptionPriority=6
+NVIC.DMA1 Channel6 Global Interrupt##SubPriority=0
 NVIC.Configuration##PriorityGroup=4 bits For Preemption Priority 0 bit For Sub Priority
 NVIC.Non Maskable Interrupt##Enabled=TRUE
 NVIC.Non Maskable Interrupt##PreemptionPriority=0

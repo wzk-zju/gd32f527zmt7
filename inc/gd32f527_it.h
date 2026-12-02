@@ -75,6 +75,8 @@ void HardFault_Handler(void);
 
 void DMA0_Channel0_IRQHandler(void);
 
+void DMA0_Channel2_IRQHandler(void);
+
 void DMA0_Channel3_IRQHandler(void);
 
 void DMA0_Channel4_IRQHandler(void);
@@ -132,6 +134,10 @@ void CAN1_RX0_IRQHandler (void);
 void CAN1_RX1_IRQHandler (void);
 
 void CAN1_EWMC_IRQHandler (void);
+
+void DMA1_Channel5_IRQHandler(void);
+
+void DMA1_Channel6_IRQHandler(void);
 
 void DMA1_Channel7_IRQHandler(void);
 

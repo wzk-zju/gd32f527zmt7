@@ -108,11 +108,13 @@ int main(void)
     msd_enet_init();
     msd_i2c0_init();
     msd_i2c1_init();
+    msd_i2c2_init();
     msd_spi0_init();
     msd_spi1_init();
     msd_spi2_init();
     msd_usart0_init();
     msd_usart1_init();
+    msd_usart5_init();
 
 
     /* default task */

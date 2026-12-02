@@ -281,6 +281,23 @@ void DMA0_Channel0_IRQHandler(void)
 }
 
 /*!
+    \brief      DMA0 Channel2 Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void DMA0_Channel2_IRQHandler(void)
+{
+    /* user code [DMA0_Channel2_IRQn local 0] begin */
+
+    /* user code [DMA0_Channel2_IRQn local 0] end */
+
+    /* user code [DMA0_Channel2_IRQn local 1] begin */
+
+    /* user code [DMA0_Channel2_IRQn local 1] end */
+}
+
+/*!
     \brief      DMA0 Channel3 Interrupt Handler
     \param[in]  none
     \param[out] none
@@ -788,6 +805,40 @@ void CAN1_EWMC_IRQHandler (void)
     /* user code [CAN1_EWMC_IRQn local 1] begin */
 
     /* user code [CAN1_EWMC_IRQn local 1] end */
+}
+
+/*!
+    \brief      DMA1 Channel5 Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void DMA1_Channel5_IRQHandler(void)
+{
+    /* user code [DMA1_Channel5_IRQn local 0] begin */
+
+    /* user code [DMA1_Channel5_IRQn local 0] end */
+
+    /* user code [DMA1_Channel5_IRQn local 1] begin */
+
+    /* user code [DMA1_Channel5_IRQn local 1] end */
+}
+
+/*!
+    \brief      DMA1 Channel6 Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void DMA1_Channel6_IRQHandler(void)
+{
+    /* user code [DMA1_Channel6_IRQn local 0] begin */
+
+    /* user code [DMA1_Channel6_IRQn local 0] end */
+
+    /* user code [DMA1_Channel6_IRQn local 1] begin */
+
+    /* user code [DMA1_Channel6_IRQn local 1] end */
 }
 
 /*!

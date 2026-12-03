@@ -45,7 +45,7 @@ ADC DMA16bit/高优先级/循环；SPI、USART0/5和I2C0/2 DMA8bit/中优先级/
 ADC0=DMA1_CH4；ADC2=DMA1_CH1；SPI0_RX/TX=DMA1_CH0/3；SPI1_RX/TX=DMA0_CH3/4；
 SPI2_RX/TX=DMA0_CH0/7；USART0_RX/TX=DMA1_CH5/7；I2C0_RX/TX=DMA0_CH5/6（SUBPERI1）。
 USART5_RX/TX=DMA1_CH2/6（SUBPERI5）；I2C2_RX=DMA0_CH2（SUBPERI3）。
-仅 DMA0_CH1 空闲。USART1 和 I2C1 保留外设及中断配置，未分配 DMA。新增 DMA 通道的 NVIC 已启用，USART5 和 I2C2 本体 NVIC 配置沿用原值。
+仅 DMA0_CH1 空闲。USART1 和 I2C1 保留外设及中断配置，未分配 DMA。已启用 USART5 全局 NVIC（6）和 I2C2 事件、错误 NVIC（7），子优先级均为 0。
 2026-12-01：将 DMA 配置改为 EB 1.5.11 对 GD32F527 的表格保存格式。
 在 Configuration > General > DMA 可查看 15 路请求，各外设的 DMA Settings
 可查看各自的请求。若已打开 .gdc，关闭配置页后重新打开以重新读取磁盘内容。
@@ -1369,6 +1369,16 @@ NVIC.DMA1 Channel7 Global Interrupt##SubPriority=0
 NVIC.SYSCFG SRAM ECC Error Interrupt##Enabled=TRUE
 NVIC.SYSCFG SRAM ECC Error Interrupt##PreemptionPriority=0
 NVIC.SYSCFG SRAM ECC Error Interrupt##SubPriority=0
+
+NVIC.I2C2 Event Interrupt##Enabled=TRUE
+NVIC.I2C2 Event Interrupt##PreemptionPriority=7
+NVIC.I2C2 Event Interrupt##SubPriority=0
+NVIC.I2C2 Error Interrupt##Enabled=TRUE
+NVIC.I2C2 Error Interrupt##PreemptionPriority=7
+NVIC.I2C2 Error Interrupt##SubPriority=0
+NVIC.USART5 Global Interrupt##Enabled=TRUE
+NVIC.USART5 Global Interrupt##PreemptionPriority=6
+NVIC.USART5 Global Interrupt##SubPriority=0
 
 [<ProjectManagerSettingContent>]
 ProjectManagerSetting.OverwriteFirmwareLib=true

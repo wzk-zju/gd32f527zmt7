@@ -1086,6 +1086,9 @@ void msd_i2c2_init(void)
     dma_channel_subperipheral_select(DMA0, DMA_CH2, DMA_SUBPERI3);
     dma_switch_buffer_mode_enable(DMA0, DMA_CH2, DISABLE);
 
+    nvic_irq_enable(I2C2_EV_IRQn, 7, 0);
+    nvic_irq_enable(I2C2_ER_IRQn, 7, 0);
+
     /* user code [i2c2_init local 1] begin */
 
     /* user code [i2c2_init local 1] end */
@@ -1679,6 +1682,8 @@ void msd_usart5_init(void)
     dma_circulation_disable(DMA1, DMA_CH6);
     dma_channel_subperipheral_select(DMA1, DMA_CH6, DMA_SUBPERI5);
     dma_switch_buffer_mode_enable(DMA1, DMA_CH6, DISABLE);
+
+    nvic_irq_enable(USART5_IRQn, 6, 0);
 
     /* user code [usart5_init local 1] begin */
 

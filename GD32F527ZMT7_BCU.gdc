@@ -1186,6 +1186,15 @@ NVIC.DMA1 Channel5 Global Interrupt##SubPriority=0
 NVIC.DMA1 Channel6 Global Interrupt##Enabled=TRUE
 NVIC.DMA1 Channel6 Global Interrupt##PreemptionPriority=6
 NVIC.DMA1 Channel6 Global Interrupt##SubPriority=0
+NVIC.I2C2 Event Interrupt##Enabled=TRUE
+NVIC.I2C2 Event Interrupt##PreemptionPriority=7
+NVIC.I2C2 Event Interrupt##SubPriority=0
+NVIC.I2C2 Error Interrupt##Enabled=TRUE
+NVIC.I2C2 Error Interrupt##PreemptionPriority=7
+NVIC.I2C2 Error Interrupt##SubPriority=0
+NVIC.USART5 Global Interrupt##Enabled=TRUE
+NVIC.USART5 Global Interrupt##PreemptionPriority=6
+NVIC.USART5 Global Interrupt##SubPriority=0
 
 [<ProjectManagerSettingContent>]
 ProjectManagerSetting.OverwriteFirmwareLib=true

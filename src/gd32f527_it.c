@@ -857,3 +857,54 @@ void DMA1_Channel7_IRQHandler(void)
 
     /* user code [DMA1_Channel7_IRQn local 1] end */
 }
+
+/*!
+    \brief      USART5 Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void USART5_IRQHandler(void)
+{
+    /* user code [USART5_IRQn local 0] begin */
+
+    /* user code [USART5_IRQn local 0] end */
+
+    /* user code [USART5_IRQn local 1] begin */
+
+    /* user code [USART5_IRQn local 1] end */
+}
+
+/*!
+    \brief      I2C2 Event From EXTI Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void I2C2_EV_IRQHandler (void)
+{
+    /* user code [I2C2_EV_IRQn local 0] begin */
+
+    /* user code [I2C2_EV_IRQn local 0] end */
+
+    /* user code [I2C2_EV_IRQn local 1] begin */
+
+    /* user code [I2C2_EV_IRQn local 1] end */
+}
+
+/*!
+    \brief      I2C2 Error Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void I2C2_ER_IRQHandler(void)
+{
+    /* user code [I2C2_ER_IRQn local 0] begin */
+
+    /* user code [I2C2_ER_IRQn local 0] end */
+
+    /* user code [I2C2_ER_IRQn local 1] begin */
+
+    /* user code [I2C2_ER_IRQn local 1] end */
+}

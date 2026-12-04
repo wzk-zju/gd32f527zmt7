@@ -43,6 +43,7 @@ OF SUCH DAMAGE.
 /* user code [External Includes] begin */
 #include "i2c.h"
 #include "spi.h"
+#include "can.h"
 
 /* user code [External Includes] end */
 
@@ -393,7 +394,7 @@ void ADC_IRQHandler(void)
 void CAN0_TX_IRQHandler (void)
 {
     /* user code [CAN0_TX_IRQn local 0] begin */
-
+    MX_CAN1_TxIRQHandler();
     /* user code [CAN0_TX_IRQn local 0] end */
 
     /* user code [CAN0_TX_IRQn local 1] begin */
@@ -410,7 +411,7 @@ void CAN0_TX_IRQHandler (void)
 void CAN0_RX0_IRQHandler (void)
 {
     /* user code [CAN0_RX0_IRQn local 0] begin */
-
+    MX_CAN1_RxIRQHandler();
     /* user code [CAN0_RX0_IRQn local 0] end */
 
     /* user code [CAN0_RX0_IRQn local 1] begin */
@@ -750,7 +751,7 @@ void ENET_IRQHandler(void)
 void CAN1_TX_IRQHandler (void)
 {
     /* user code [CAN1_TX_IRQn local 0] begin */
-
+    MX_CAN2_TxIRQHandler();
     /* user code [CAN1_TX_IRQn local 0] end */
 
     /* user code [CAN1_TX_IRQn local 1] begin */
@@ -784,7 +785,7 @@ void CAN1_RX0_IRQHandler (void)
 void CAN1_RX1_IRQHandler (void)
 {
     /* user code [CAN1_RX1_IRQn local 0] begin */
-
+    MX_CAN2_RxIRQHandler();
     /* user code [CAN1_RX1_IRQn local 0] end */
 
     /* user code [CAN1_RX1_IRQn local 1] begin */

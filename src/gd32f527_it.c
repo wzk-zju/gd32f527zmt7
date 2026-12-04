@@ -42,6 +42,7 @@ OF SUCH DAMAGE.
 /* External Includes*/
 /* user code [External Includes] begin */
 #include "i2c.h"
+#include "spi.h"
 
 /* user code [External Includes] end */
 
@@ -273,7 +274,7 @@ void HardFault_Handler(void)
 void DMA0_Channel0_IRQHandler(void)
 {
     /* user code [DMA0_Channel0_IRQn local 0] begin */
-
+    MX_SPI_IRQHandler(MX_SPI_BUS_2);
     /* user code [DMA0_Channel0_IRQn local 0] end */
 
     /* user code [DMA0_Channel0_IRQn local 1] begin */
@@ -307,7 +308,7 @@ void DMA0_Channel2_IRQHandler(void)
 void DMA0_Channel3_IRQHandler(void)
 {
     /* user code [DMA0_Channel3_IRQn local 0] begin */
-
+    MX_SPI_IRQHandler(MX_SPI_BUS_1);
     /* user code [DMA0_Channel3_IRQn local 0] end */
 
     /* user code [DMA0_Channel3_IRQn local 1] begin */
@@ -324,7 +325,7 @@ void DMA0_Channel3_IRQHandler(void)
 void DMA0_Channel4_IRQHandler(void)
 {
     /* user code [DMA0_Channel4_IRQn local 0] begin */
-
+    MX_SPI_IRQHandler(MX_SPI_BUS_1);
     /* user code [DMA0_Channel4_IRQn local 0] end */
 
     /* user code [DMA0_Channel4_IRQn local 1] begin */
@@ -528,7 +529,7 @@ void I2C1_ER_IRQHandler(void)
 void SPI0_IRQHandler(void)
 {
     /* user code [SPI0_IRQn local 0] begin */
-
+    MX_SPI_IRQHandler(MX_SPI_BUS_0);
     /* user code [SPI0_IRQn local 0] end */
 
     /* user code [SPI0_IRQn local 1] begin */
@@ -545,7 +546,7 @@ void SPI0_IRQHandler(void)
 void SPI1_IRQHandler(void)
 {
     /* user code [SPI1_IRQn local 0] begin */
-
+    MX_SPI_IRQHandler(MX_SPI_BUS_1);
     /* user code [SPI1_IRQn local 0] end */
 
     /* user code [SPI1_IRQn local 1] begin */
@@ -596,7 +597,7 @@ void USART1_IRQHandler(void)
 void DMA0_Channel7_IRQHandler(void)
 {
     /* user code [DMA0_Channel7_IRQn local 0] begin */
-
+    MX_SPI_IRQHandler(MX_SPI_BUS_2);
     /* user code [DMA0_Channel7_IRQn local 0] end */
 
     /* user code [DMA0_Channel7_IRQn local 1] begin */
@@ -613,7 +614,7 @@ void DMA0_Channel7_IRQHandler(void)
 void SPI2_IRQHandler(void)
 {
     /* user code [SPI2_IRQn local 0] begin */
-
+    MX_SPI_IRQHandler(MX_SPI_BUS_2);
     /* user code [SPI2_IRQn local 0] end */
 
     /* user code [SPI2_IRQn local 1] begin */
@@ -630,7 +631,7 @@ void SPI2_IRQHandler(void)
 void DMA1_Channel0_IRQHandler(void)
 {
     /* user code [DMA1_Channel0_IRQn local 0] begin */
-
+    MX_SPI_IRQHandler(MX_SPI_BUS_0);
     /* user code [DMA1_Channel0_IRQn local 0] end */
 
     /* user code [DMA1_Channel0_IRQn local 1] begin */
@@ -681,7 +682,7 @@ void DMA1_Channel2_IRQHandler(void)
 void DMA1_Channel3_IRQHandler(void)
 {
     /* user code [DMA1_Channel3_IRQn local 0] begin */
-
+    MX_SPI_IRQHandler(MX_SPI_BUS_0);
     /* user code [DMA1_Channel3_IRQn local 0] end */
 
     /* user code [DMA1_Channel3_IRQn local 1] begin */

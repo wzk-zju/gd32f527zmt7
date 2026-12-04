@@ -1194,7 +1194,8 @@ void msd_spi0_init(void)
     nvic_irq_enable(SPI0_IRQn, 6, 0);
 
     /* user code [spi0_init local 1] begin */
-
+    spi_nss_internal_high(SPI0);
+    spi_enable(SPI0);
     /* user code [spi0_init local 1] end */
 }
 
@@ -1300,7 +1301,8 @@ void msd_spi1_init(void)
     nvic_irq_enable(SPI1_IRQn, 6, 0);
 
     /* user code [spi1_init local 1] begin */
-
+    spi_nss_internal_high(SPI1);
+    spi_enable(SPI1);
     /* user code [spi1_init local 1] end */
 }
 
@@ -1406,7 +1408,8 @@ void msd_spi2_init(void)
     nvic_irq_enable(SPI2_IRQn, 6, 0);
 
     /* user code [spi2_init local 1] begin */
-
+    spi_nss_internal_high(SPI2);
+    spi_enable(SPI2);
     /* user code [spi2_init local 1] end */
 }
 

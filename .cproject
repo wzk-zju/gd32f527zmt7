@@ -54,6 +54,7 @@
 									<listOptionValue builtIn="false" value="&quot;..\firmware\GD32F5xx_standard_peripheral\Include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;..\FREERTOS\Inc&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;..\inc&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;..\src\bsp\peripheral&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;..\LWIP\Inc&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;..\MiddleWares\Third_Party\FreeRTOS-11.1.0\include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;..\MiddleWares\Third_Party\FreeRTOS-11.1.0\portable\GCC\ARM_CM33_NTZ\non_secure&quot;"/>
@@ -191,6 +192,7 @@
 									<listOptionValue builtIn="false" value="&quot;..\firmware\GD32F5xx_standard_peripheral\Include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;..\FREERTOS\Inc&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;..\inc&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;..\src\bsp\peripheral&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;..\LWIP\Inc&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;..\MiddleWares\Third_Party\FreeRTOS-11.1.0\include&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;..\MiddleWares\Third_Party\FreeRTOS-11.1.0\portable\GCC\ARM_CM33_NTZ\non_secure&quot;"/>

@@ -41,6 +41,7 @@ OF SUCH DAMAGE.
 
 /* External Includes*/
 /* user code [External Includes] begin */
+#include "i2c.h"
 
 /* user code [External Includes] end */
 
@@ -340,7 +341,7 @@ void DMA0_Channel4_IRQHandler(void)
 void DMA0_Channel5_IRQHandler(void)
 {
     /* user code [DMA0_Channel5_IRQn local 0] begin */
-
+    MX_I2C1_IRQHandler();
     /* user code [DMA0_Channel5_IRQn local 0] end */
 
     /* user code [DMA0_Channel5_IRQn local 1] begin */
@@ -357,7 +358,7 @@ void DMA0_Channel5_IRQHandler(void)
 void DMA0_Channel6_IRQHandler(void)
 {
     /* user code [DMA0_Channel6_IRQn local 0] begin */
-
+    MX_I2C1_IRQHandler();
     /* user code [DMA0_Channel6_IRQn local 0] end */
 
     /* user code [DMA0_Channel6_IRQn local 1] begin */
@@ -459,7 +460,7 @@ void CAN0_EWMC_IRQHandler (void)
 void I2C0_EV_IRQHandler(void)
 {
     /* user code [I2C0_EV_IRQn local 0] begin */
-
+    MX_I2C1_IRQHandler();
     /* user code [I2C0_EV_IRQn local 0] end */
 
     /* user code [I2C0_EV_IRQn local 1] begin */
@@ -476,7 +477,7 @@ void I2C0_EV_IRQHandler(void)
 void I2C0_ER_IRQHandler(void)
 {
     /* user code [I2C0_ER_IRQn local 0] begin */
-
+    MX_I2C1_IRQHandler();
     /* user code [I2C0_ER_IRQn local 0] end */
 
     /* user code [I2C0_ER_IRQn local 1] begin */

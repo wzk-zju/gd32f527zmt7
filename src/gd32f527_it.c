@@ -44,6 +44,7 @@ OF SUCH DAMAGE.
 #include "i2c.h"
 #include "spi.h"
 #include "can.h"
+#include "adc.h"
 
 /* user code [External Includes] end */
 
@@ -377,7 +378,8 @@ void DMA0_Channel6_IRQHandler(void)
 void ADC_IRQHandler(void)
 {
     /* user code [ADC_IRQn local 0] begin */
-
+    MX_ADC_IRQHandler(ADC0);
+    MX_ADC_IRQHandler(ADC2);
     /* user code [ADC_IRQn local 0] end */
 
     /* user code [ADC_IRQn local 1] begin */
@@ -649,7 +651,7 @@ void DMA1_Channel0_IRQHandler(void)
 void DMA1_Channel1_IRQHandler(void)
 {
     /* user code [DMA1_Channel1_IRQn local 0] begin */
-
+    MX_ADC_IRQHandler(ADC2);
     /* user code [DMA1_Channel1_IRQn local 0] end */
 
     /* user code [DMA1_Channel1_IRQn local 1] begin */
@@ -700,7 +702,7 @@ void DMA1_Channel3_IRQHandler(void)
 void DMA1_Channel4_IRQHandler(void)
 {
     /* user code [DMA1_Channel4_IRQn local 0] begin */
-
+    MX_ADC_IRQHandler(ADC0);
     /* user code [DMA1_Channel4_IRQn local 0] end */
 
     /* user code [DMA1_Channel4_IRQn local 1] begin */

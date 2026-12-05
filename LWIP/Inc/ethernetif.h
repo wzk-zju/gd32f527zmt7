@@ -47,7 +47,24 @@ err_t ethernetif_init(struct netif *netif);
 void ethernetif_input( void * pvParameters );
 
 /* user code [Public Functions] begin */
-
+void ethernetif_set_link(void *argument);
+void ethernetif_notify_conn_changed(struct netif *netif);
+err_t ethernetif_PHY_Reset(void);
+void ethernetif_get_PHY_BCR(uint32_t *value);
+void ethernetif_get_PHY_BSR(uint32_t *value);
+void ethernetif_get_PHY_SR(uint32_t *value);
+void ethernetif_get_PHY_ID1(uint32_t *value);
+void ethernetif_get_PHY_ID2(uint32_t *value);
+void ethernetif_get_PHY_ANAR(uint32_t *value);
+void ethernetif_get_PHY_ANLR(uint32_t *value);
+void ethernetif_get_PHY_ANER(uint32_t *value);
+void ethernetif_get_PHY_MCR(uint32_t *value);
+void ethernetif_get_PHY_SM(uint32_t *value);
+void ethernetif_get_PHY_SECR(uint32_t *value);
+void ethernetif_get_PHY_CSIR(uint32_t *value);
+void ethernetif_get_PHY_ISR(uint32_t *value);
+void ethernetif_get_PHY_IMR(uint32_t *value);
+void ethernetif_get_netif_flags(uint32_t *value);
 /* user code [Public Functions] end */
 
 #endif /* __ETHERNETIF_H__ */

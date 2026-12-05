@@ -58,7 +58,8 @@ OF SUCH DAMAGE.
 
 /* External Variables */
 /* user code [External Variables] begin */
-
+extern uint8_t ugIP[4];
+extern const uint8_t ugSetIPBase[4];
 /* user code [External Variables] end */
 
 void lwip_stack_init(void);
@@ -67,7 +68,8 @@ void lwip_netif_status_callback(struct netif *netif);
 void lwip_timeouts_check(__IO uint32_t curtime);
 
 /* user code [Public Functions] begin */
-
+void MX_LWIP_Init(void);
+void MX_SetIP(uint8_t ip0, uint8_t ip1, uint8_t ip2, uint8_t ip3);
 /* user code [Public Functions] end */
 
 #endif /* NETCONF_H */

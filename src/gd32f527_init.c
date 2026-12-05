@@ -35,9 +35,8 @@ OF SUCH DAMAGE.
 
 /* External Includes*/
 /* user code [External Includes] begin */
-
 #include "bsp/bsp_board.h"
-
+#include "bsp/peripheral/lan8720.h"
 /* user code [External Includes] end */
 
 /* Private Type Definitions */
@@ -787,7 +786,9 @@ void msd_can1_deinit(void)
 void msd_enet_init(void)
 {
     /* user code [enet_init local 0] begin */
-
+    LAN8720_HardwareReset();
+    /* Keep EB's RMII and DMA setup, and use the board's LAN8720 init. */
+#define enet_init LAN8720_ENET_Init
     /* user code [enet_init local 0] end */
 
     rcu_periph_clock_enable(RCU_ENET);
@@ -847,7 +848,7 @@ void msd_enet_init(void)
     nvic_irq_enable(ENET_IRQn, 5, 0);
 
     /* user code [enet_init local 1] begin */
-
+#undef enet_init
     /* user code [enet_init local 1] end */
 }
 

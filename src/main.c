@@ -41,8 +41,7 @@ OF SUCH DAMAGE.
 #include "FreeRTOS.h"
 #include "task.h"
 /* user code [External Includes] begin */
-
-
+#include "freertos_app.h"
 /* user code [External Includes] end */
 
 /* Private Type Definitions */
@@ -150,11 +149,11 @@ void default_task(void *pvParameters)
 
 
     /* user code [local 4] begin */
+    MX_FREERTOS_Init();
 
     for(;;) {
         vTaskDelete(NULL);
     }
-
     /* user code [local 4] end */
 }
 /* user code [Private Function Implementations] begin */

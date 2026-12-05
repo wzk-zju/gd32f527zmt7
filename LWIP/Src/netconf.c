@@ -47,7 +47,7 @@ OF SUCH DAMAGE.
 #include "queue.h"
 #include "gd32f527_init.h"
 /* user code [External Includes] begin */
-
+#include <stdbool.h>
 /* user code [External Includes] end */
 
 /* Private Type Definitions */
@@ -78,7 +78,11 @@ typedef enum
 
 int errno;
 /* user code [Private Variables] begin */
+uint8_t ugIP[4] = {BOARD_IP_ADDR0, BOARD_IP_ADDR1, BOARD_IP_ADDR2, BOARD_IP_ADDR3};
+const uint8_t ugSetIPBase[4] = {BOARD_IP_ADDR0, BOARD_IP_ADDR1, BOARD_IP_ADDR2, 51U};
 
+static bool lwip_started;
+static bool netif_ready;
 /* user code [Private Variables] end */
 
 /* Private Function Declaration */
@@ -88,7 +92,88 @@ int errno;
 
 /* Extern Variables */
 /* user code [Extern Variables] begin */
+/**
+  * @brief  Start lwIP, register the GD32 netif and begin PHY link polling.
+  * @note   Use the board defaults or the IP staged before initialization.
+  */
+void MX_LWIP_Init(void)
+{
+    ip_addr_t gd_ipaddr;
+    ip_addr_t gd_netmask;
+    ip_addr_t gd_gw;
 
+    taskENTER_CRITICAL();
+    if(lwip_started) {
+        taskEXIT_CRITICAL();
+        return;
+    }
+    lwip_started = true;
+    taskEXIT_CRITICAL();
+
+    tcpip_init(NULL, NULL);
+
+    IP4_ADDR(&gd_netmask, BOARD_NETMASK_ADDR0, BOARD_NETMASK_ADDR1, BOARD_NETMASK_ADDR2, BOARD_NETMASK_ADDR3);
+    IP4_ADDR(&gd_gw, BOARD_GW_ADDR0, BOARD_GW_ADDR1, BOARD_GW_ADDR2, BOARD_GW_ADDR3);
+
+    LOCK_TCPIP_CORE();
+    taskENTER_CRITICAL();
+    IP4_ADDR(&gd_ipaddr, ugIP[0], ugIP[1], ugIP[2], ugIP[3]);
+    taskEXIT_CRITICAL();
+
+    if(netif_add(&g_mynetif, &gd_ipaddr, &gd_netmask, &gd_gw, NULL,
+                 ethernetif_init, tcpip_input) == NULL) {
+        UNLOCK_TCPIP_CORE();
+        configASSERT(0);
+        return;
+    }
+    netif_set_default(&g_mynetif);
+    netif_set_status_callback(&g_mynetif, lwip_netif_status_callback);
+
+    /* Use the latest IP if it changed during netif registration. */
+    taskENTER_CRITICAL();
+    netif_ready = true;
+    IP4_ADDR(&gd_ipaddr, ugIP[0], ugIP[1], ugIP[2], ugIP[3]);
+    taskEXIT_CRITICAL();
+    netif_set_ipaddr(&g_mynetif, &gd_ipaddr);
+    netif_set_up(&g_mynetif);
+    ethernetif_set_link(&g_mynetif);
+    UNLOCK_TCPIP_CORE();
+}
+
+/* Keep the entry called by the EB default task. */
+void lwip_stack_init(void)
+{
+    MX_LWIP_Init();
+}
+
+/**
+  * @brief  Set the IPv4 address from a BMS task.
+  * @note   Stage it before startup or apply it while holding the lwIP core lock.
+  */
+void MX_SetIP(uint8_t ip0, uint8_t ip1, uint8_t ip2, uint8_t ip3)
+{
+    bool ready;
+    ip_addr_t address;
+
+    taskENTER_CRITICAL();
+    ugIP[0] = ip0;
+    ugIP[1] = ip1;
+    ugIP[2] = ip2;
+    ugIP[3] = ip3;
+    ready = netif_ready;
+    taskEXIT_CRITICAL();
+
+    if(ready) {
+        LOCK_TCPIP_CORE();
+        taskENTER_CRITICAL();
+        IP4_ADDR(&address, ugIP[0], ugIP[1], ugIP[2], ugIP[3]);
+        taskEXIT_CRITICAL();
+        netif_set_ipaddr(&g_mynetif, &address);
+        UNLOCK_TCPIP_CORE();
+    }
+}
+/* Give the generated implementation below a separate symbol. */
+#define lwip_stack_init eb_lwip_stack_init
 /* user code [Extern Variables] end */
 
 /*!

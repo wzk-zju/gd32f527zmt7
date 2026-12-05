@@ -45,6 +45,7 @@ OF SUCH DAMAGE.
 #include "spi.h"
 #include "can.h"
 #include "adc.h"
+#include "usart.h"
 
 /* user code [External Includes] end */
 
@@ -566,7 +567,7 @@ void SPI1_IRQHandler(void)
 void USART0_IRQHandler(void)
 {
     /* user code [USART0_IRQn local 0] begin */
-
+    MX_USART_IRQHandler(USART0);
     /* user code [USART0_IRQn local 0] end */
 
     /* user code [USART0_IRQn local 1] begin */
@@ -583,7 +584,7 @@ void USART0_IRQHandler(void)
 void USART1_IRQHandler(void)
 {
     /* user code [USART1_IRQn local 0] begin */
-
+    MX_USART_IRQHandler(USART1);
     /* user code [USART1_IRQn local 0] end */
 
     /* user code [USART1_IRQn local 1] begin */
@@ -668,7 +669,7 @@ void DMA1_Channel1_IRQHandler(void)
 void DMA1_Channel2_IRQHandler(void)
 {
     /* user code [DMA1_Channel2_IRQn local 0] begin */
-
+    MX_USART_RxDMA_IRQHandler(USART5);
     /* user code [DMA1_Channel2_IRQn local 0] end */
 
     /* user code [DMA1_Channel2_IRQn local 1] begin */
@@ -821,7 +822,7 @@ void CAN1_EWMC_IRQHandler (void)
 void DMA1_Channel5_IRQHandler(void)
 {
     /* user code [DMA1_Channel5_IRQn local 0] begin */
-
+    MX_USART_RxDMA_IRQHandler(USART0);
     /* user code [DMA1_Channel5_IRQn local 0] end */
 
     /* user code [DMA1_Channel5_IRQn local 1] begin */
@@ -838,7 +839,7 @@ void DMA1_Channel5_IRQHandler(void)
 void DMA1_Channel6_IRQHandler(void)
 {
     /* user code [DMA1_Channel6_IRQn local 0] begin */
-
+    MX_USART_TxDMA_IRQHandler(USART5);
     /* user code [DMA1_Channel6_IRQn local 0] end */
 
     /* user code [DMA1_Channel6_IRQn local 1] begin */
@@ -855,7 +856,7 @@ void DMA1_Channel6_IRQHandler(void)
 void DMA1_Channel7_IRQHandler(void)
 {
     /* user code [DMA1_Channel7_IRQn local 0] begin */
-
+    MX_USART_TxDMA_IRQHandler(USART0);
     /* user code [DMA1_Channel7_IRQn local 0] end */
 
     /* user code [DMA1_Channel7_IRQn local 1] begin */
@@ -872,7 +873,7 @@ void DMA1_Channel7_IRQHandler(void)
 void USART5_IRQHandler(void)
 {
     /* user code [USART5_IRQn local 0] begin */
-
+    MX_USART_IRQHandler(USART5);
     /* user code [USART5_IRQn local 0] end */
 
     /* user code [USART5_IRQn local 1] begin */

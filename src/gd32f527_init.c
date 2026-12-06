@@ -36,6 +36,7 @@ OF SUCH DAMAGE.
 /* External Includes*/
 /* user code [External Includes] begin */
 #include "bsp/bsp_board.h"
+#include "bsp/peripheral/bsp_timer.h"
 #include "bsp/peripheral/lan8720.h"
 /* user code [External Includes] end */
 
@@ -149,6 +150,8 @@ void msd_clock_init(void)
 
     /* user code [clock_init local 1] begin */
 
+    /* Both APB buses run at 50 MHz, giving TIMER0/1/6 a 100 MHz clock. */
+    rcu_timer_clock_prescaler_config(RCU_TIMER_PSC_MUL2);
     bsp_board_stop_boot_tick();
     __set_PRIMASK(saved_primask);
 
@@ -1436,6 +1439,242 @@ void msd_spi2_deinit(void)
     /* user code [spi2_deinit local 1] begin */
 
     /* user code [spi2_deinit local 1] end */
+}
+
+/*!
+    \brief      TIMER0 initialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_timer0_init(void)
+{
+    /* user code [timer0_init local 0] begin */
+
+    /* user code [timer0_init local 0] end */
+
+    timer_parameter_struct timer0_parameter;
+    timer_break_parameter_struct timer0_break_parameter;
+
+    rcu_periph_clock_enable(RCU_TIMER0);
+
+    timer_struct_para_init(&timer0_parameter);
+    timer_break_struct_para_init(&timer0_break_parameter);
+
+    timer_auto_reload_shadow_disable(TIMER0);
+    timer_master_slave_mode_config(TIMER0, TIMER_MASTER_SLAVE_MODE_DISABLE);
+    timer_master_output_trigger_source_select(TIMER0, TIMER_TRI_OUT_SRC_RESET);
+
+    timer0_parameter.prescaler = 9999;
+    timer0_parameter.alignedmode = TIMER_COUNTER_EDGE;
+    timer0_parameter.counterdirection = TIMER_COUNTER_UP;
+    timer0_parameter.clockdivision = TIMER_CKDIV_DIV1;
+    timer0_parameter.period = 65535;
+    timer0_parameter.repetitioncounter = 0;
+    timer_init(TIMER0, &timer0_parameter);
+
+    timer_channel_output_mode_config(TIMER0, TIMER_CH_0, TIMER_OC_MODE_TIMING);
+    timer_channel_output_pulse_value_config(TIMER0, TIMER_CH_0, 0);
+    timer_channel_output_shadow_config(TIMER0, TIMER_CH_0, TIMER_OC_SHADOW_DISABLE);
+    timer_channel_output_clear_config(TIMER0, TIMER_CH_0, TIMER_OC_CLEAR_DISABLE);
+    timer_channel_output_fast_config(TIMER0, TIMER_CH_0, TIMER_OC_FAST_DISABLE);
+    timer_channel_output_mode_config(TIMER0, TIMER_CH_1, TIMER_OC_MODE_TIMING);
+    timer_channel_output_pulse_value_config(TIMER0, TIMER_CH_1, 0);
+    timer_channel_output_shadow_config(TIMER0, TIMER_CH_1, TIMER_OC_SHADOW_DISABLE);
+    timer_channel_output_clear_config(TIMER0, TIMER_CH_1, TIMER_OC_CLEAR_DISABLE);
+    timer_channel_output_fast_config(TIMER0, TIMER_CH_1, TIMER_OC_FAST_DISABLE);
+    timer_channel_output_mode_config(TIMER0, TIMER_CH_2, TIMER_OC_MODE_TIMING);
+    timer_channel_output_pulse_value_config(TIMER0, TIMER_CH_2, 0);
+    timer_channel_output_shadow_config(TIMER0, TIMER_CH_2, TIMER_OC_SHADOW_DISABLE);
+    timer_channel_output_clear_config(TIMER0, TIMER_CH_2, TIMER_OC_CLEAR_DISABLE);
+    timer_channel_output_fast_config(TIMER0, TIMER_CH_2, TIMER_OC_FAST_DISABLE);
+    timer_channel_output_mode_config(TIMER0, TIMER_CH_3, TIMER_OC_MODE_TIMING);
+    timer_channel_output_pulse_value_config(TIMER0, TIMER_CH_3, 0);
+    timer_channel_output_shadow_config(TIMER0, TIMER_CH_3, TIMER_OC_SHADOW_DISABLE);
+    timer_channel_output_clear_config(TIMER0, TIMER_CH_3, TIMER_OC_CLEAR_DISABLE);
+    timer_channel_output_fast_config(TIMER0, TIMER_CH_3, TIMER_OC_FAST_DISABLE);
+
+    timer0_break_parameter.runoffstate = TIMER_ROS_STATE_DISABLE;
+    timer0_break_parameter.ideloffstate = TIMER_IOS_STATE_DISABLE;
+    timer0_break_parameter.deadtime = 0;
+    timer0_break_parameter.outputautostate = TIMER_OUTAUTO_DISABLE;
+    timer0_break_parameter.protectmode = TIMER_CCHP_PROT_OFF;
+    timer0_break_parameter.breakstate = TIMER_BREAK_DISABLE;
+    timer0_break_parameter.breakpolarity = TIMER_BREAK_POLARITY_LOW;
+    timer_break_config(TIMER0, &timer0_break_parameter);
+
+    timer_internal_clock_config(TIMER0);
+    timer_automatic_output_disable(TIMER0);
+    timer_channel_composite_pwm_disable(TIMER0, TIMER_CH_0);
+    timer_channel_composite_pwm_disable(TIMER0, TIMER_CH_1);
+    timer_channel_composite_pwm_disable(TIMER0, TIMER_CH_2);
+    timer_channel_composite_pwm_disable(TIMER0, TIMER_CH_3);
+
+    nvic_irq_enable(TIMER0_UP_TIMER9_IRQn, 6, 0);
+
+    /* user code [timer0_init local 1] begin */
+
+    /* user code [timer0_init local 1] end */
+}
+
+/*!
+    \brief      TIMER0 deinitialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_timer0_deinit(void)
+{
+    /* user code [timer0_deinit local 0] begin */
+
+    /* user code [timer0_deinit local 0] end */
+    timer_deinit(TIMER0);
+
+    rcu_periph_clock_disable(RCU_TIMER0);
+
+    /* user code [timer0_deinit local 1] begin */
+
+    /* user code [timer0_deinit local 1] end */
+}
+
+/*!
+    \brief      TIMER1 initialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_timer1_init(void)
+{
+    /* user code [timer1_init local 0] begin */
+
+    /* user code [timer1_init local 0] end */
+
+    timer_parameter_struct timer1_parameter;
+
+    rcu_periph_clock_enable(RCU_TIMER1);
+
+    timer_struct_para_init(&timer1_parameter);
+
+    timer_auto_reload_shadow_disable(TIMER1);
+    timer_master_slave_mode_config(TIMER1, TIMER_MASTER_SLAVE_MODE_DISABLE);
+    timer_master_output_trigger_source_select(TIMER1, TIMER_TRI_OUT_SRC_RESET);
+
+    timer1_parameter.prescaler = 99;
+    timer1_parameter.alignedmode = TIMER_COUNTER_EDGE;
+    timer1_parameter.counterdirection = TIMER_COUNTER_UP;
+    timer1_parameter.clockdivision = TIMER_CKDIV_DIV1;
+    timer1_parameter.period = 0x000003E7;
+    timer_init(TIMER1, &timer1_parameter);
+
+    timer_channel_output_mode_config(TIMER1, TIMER_CH_0, TIMER_OC_MODE_TIMING);
+    timer_channel_output_pulse_value_config(TIMER1, TIMER_CH_0, 0x00000000);
+    timer_channel_output_shadow_config(TIMER1, TIMER_CH_0, TIMER_OC_SHADOW_DISABLE);
+    timer_channel_output_clear_config(TIMER1, TIMER_CH_0, TIMER_OC_CLEAR_DISABLE);
+    timer_channel_output_fast_config(TIMER1, TIMER_CH_0, TIMER_OC_FAST_DISABLE);
+    timer_channel_output_mode_config(TIMER1, TIMER_CH_1, TIMER_OC_MODE_TIMING);
+    timer_channel_output_pulse_value_config(TIMER1, TIMER_CH_1, 0x00000000);
+    timer_channel_output_shadow_config(TIMER1, TIMER_CH_1, TIMER_OC_SHADOW_DISABLE);
+    timer_channel_output_clear_config(TIMER1, TIMER_CH_1, TIMER_OC_CLEAR_DISABLE);
+    timer_channel_output_fast_config(TIMER1, TIMER_CH_1, TIMER_OC_FAST_DISABLE);
+    timer_channel_output_mode_config(TIMER1, TIMER_CH_2, TIMER_OC_MODE_TIMING);
+    timer_channel_output_pulse_value_config(TIMER1, TIMER_CH_2, 0x00000000);
+    timer_channel_output_shadow_config(TIMER1, TIMER_CH_2, TIMER_OC_SHADOW_DISABLE);
+    timer_channel_output_clear_config(TIMER1, TIMER_CH_2, TIMER_OC_CLEAR_DISABLE);
+    timer_channel_output_fast_config(TIMER1, TIMER_CH_2, TIMER_OC_FAST_DISABLE);
+    timer_channel_output_mode_config(TIMER1, TIMER_CH_3, TIMER_OC_MODE_TIMING);
+    timer_channel_output_pulse_value_config(TIMER1, TIMER_CH_3, 0x00000000);
+    timer_channel_output_shadow_config(TIMER1, TIMER_CH_3, TIMER_OC_SHADOW_DISABLE);
+    timer_channel_output_clear_config(TIMER1, TIMER_CH_3, TIMER_OC_CLEAR_DISABLE);
+    timer_channel_output_fast_config(TIMER1, TIMER_CH_3, TIMER_OC_FAST_DISABLE);
+    timer_internal_clock_config(TIMER1);
+    timer_channel_remap_config(TIMER1, TIMER1_ITI1_RMP_TIMER7_TRGO);
+
+    nvic_irq_enable(TIMER1_IRQn, 4, 0);
+
+    /* user code [timer1_init local 1] begin */
+
+    bsp_timebase_start();
+
+    /* user code [timer1_init local 1] end */
+}
+
+/*!
+    \brief      TIMER1 deinitialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_timer1_deinit(void)
+{
+    /* user code [timer1_deinit local 0] begin */
+
+    /* user code [timer1_deinit local 0] end */
+    timer_deinit(TIMER1);
+
+    rcu_periph_clock_disable(RCU_TIMER1);
+
+    /* user code [timer1_deinit local 1] begin */
+
+    /* user code [timer1_deinit local 1] end */
+}
+
+/*!
+    \brief      TIMER6 initialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_timer6_init(void)
+{
+    /* user code [timer6_init local 0] begin */
+
+    /* user code [timer6_init local 0] end */
+
+    timer_parameter_struct timer6_parameter;
+
+    rcu_periph_clock_enable(RCU_TIMER6);
+
+    timer_struct_para_init(&timer6_parameter);
+
+    timer_auto_reload_shadow_disable(TIMER6);
+
+    timer6_parameter.prescaler = 4999;
+    timer6_parameter.alignedmode = TIMER_COUNTER_EDGE;
+    timer6_parameter.counterdirection = TIMER_COUNTER_UP;
+    timer6_parameter.clockdivision = TIMER_CKDIV_DIV1;
+    timer6_parameter.period = 65535;
+    timer_init(TIMER6, &timer6_parameter);
+
+    timer_master_output_trigger_source_select(TIMER6, TIMER_TRI_OUT_SRC_RESET);
+    timer_single_pulse_mode_config(TIMER6, TIMER_SP_MODE_SINGLE);
+
+    nvic_irq_enable(TIMER6_IRQn, 6, 0);
+
+    /* user code [timer6_init local 1] begin */
+
+    bsp_modbus_timer_init();
+
+    /* user code [timer6_init local 1] end */
+}
+
+/*!
+    \brief      TIMER6 deinitialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_timer6_deinit(void)
+{
+    /* user code [timer6_deinit local 0] begin */
+
+    /* user code [timer6_deinit local 0] end */
+    timer_deinit(TIMER6);
+
+    rcu_periph_clock_disable(RCU_TIMER6);
+
+    /* user code [timer6_deinit local 1] begin */
+
+    /* user code [timer6_deinit local 1] end */
 }
 
 /*!

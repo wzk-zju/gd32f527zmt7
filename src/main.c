@@ -111,6 +111,9 @@ int main(void)
     msd_spi0_init();
     msd_spi1_init();
     msd_spi2_init();
+    msd_timer0_init();
+    msd_timer1_init();
+    msd_timer6_init();
     msd_usart0_init();
     msd_usart1_init();
     msd_usart5_init();

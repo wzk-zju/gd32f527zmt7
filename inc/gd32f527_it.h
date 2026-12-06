@@ -95,6 +95,10 @@ void CAN0_RX1_IRQHandler (void);
 
 void CAN0_EWMC_IRQHandler (void);
 
+void TIMER0_UP_TIMER9_IRQHandler(void);
+
+void TIMER1_IRQHandler(void);
+
 void I2C0_EV_IRQHandler(void);
 
 void I2C0_ER_IRQHandler(void);
@@ -114,6 +118,8 @@ void USART1_IRQHandler(void);
 void DMA0_Channel7_IRQHandler(void);
 
 void SPI2_IRQHandler(void);
+
+void TIMER6_IRQHandler(void);
 
 void DMA1_Channel0_IRQHandler(void);
 

@@ -9,6 +9,10 @@ PINOUT.PERIPHERAL.NODE.SPI1.Mode=Full-Duplex Master
 PINOUT.PERIPHERAL.NODE.RCU.High Speed Crystal Oscillator (HXTAL)=Crystal/Ceramic Resonator
 PINOUT.PERIPHERAL.NODE.RCU.Low Speed Crystal Oscillator (LXTAL)=Crystal/Ceramic Resonator
 PINOUT.PERIPHERAL.NODE.SYS.Systick Clock Source=Source From HCLK
+PINOUT.PERIPHERAL.NODE.TIMER0.Clock Source=Internal Clock
+PINOUT.PERIPHERAL.NODE.TIMER1.Clock Source=Internal Clock
+PINOUT.PERIPHERAL.NODE.TIMER6.Clock Source=Internal Clock
+PINOUT.PERIPHERAL.NODE.TIMER6.Single Pulse Mode Enable=true
 PINOUT.PERIPHERAL.NODE.ADC2.IN6=true
 PINOUT.PERIPHERAL.NODE.ADC2.IN5=true
 PINOUT.PERIPHERAL.NODE.ADC2.IN8=true
@@ -388,6 +392,13 @@ RCU.AHB Prescaler=/1
 RCU.APB2 Prescaler=/4
 
 [<PeriConfigContent>]
+GENERALCONGIG.TIMER0.TIMERBasicConfiguration##PrescalerValue=9999
+GENERALCONGIG.TIMER0.TIMERBasicConfiguration##CounterAutoReloadValue=65535
+GENERALCONGIG.TIMER1.TIMERBasicConfiguration##PrescalerValue=99
+GENERALCONGIG.TIMER1.TIMERBasicConfiguration##CounterAutoReloadValue=0x000003E7
+GENERALCONGIG.TIMER6.TIMERBasicConfiguration##PrescalerValue=4999
+GENERALCONGIG.TIMER6.TIMERBasicConfiguration##CounterAutoReloadValue=65535
+GENERALCONGIG.FREERTOSRunTimeAndTaskStatesGatheringFunctionConfiguration.FREERTOS_FREERTOSEnable_TRUERunTimeAndTaskStatesGatheringConfiguration##GENERATE_RUN_TIME_STATS=Enable
 GENERALCONGIG.SPI2.ClockParameters##BaudRate=25000.00000
 GENERALCONGIG.SPI0.ClockParameters##BaudRate=25000.00000
 GENERALCONGIG.SPI1.ClockParameters##BaudRate=25000.00000
@@ -1065,6 +1076,15 @@ GPIOCONFIG.CONFIGINFO.USART5.PC6.UserLabel=MCU_RS485_2TX
 GPIOCONFIG.CONFIGINFO.USART5.PC6.ModifyFlag=TRUE
 
 [<NVICConfigContent>]
+NVIC.TIMER0 Update And TIMER9 Global Interrupt##Enabled=TRUE
+NVIC.TIMER0 Update And TIMER9 Global Interrupt##PreemptionPriority=6
+NVIC.TIMER0 Update And TIMER9 Global Interrupt##SubPriority=0
+NVIC.TIMER1 Global Interrupt##Enabled=TRUE
+NVIC.TIMER1 Global Interrupt##PreemptionPriority=4
+NVIC.TIMER1 Global Interrupt##SubPriority=0
+NVIC.TIMER6 Global Interrupt##Enabled=TRUE
+NVIC.TIMER6 Global Interrupt##PreemptionPriority=6
+NVIC.TIMER6 Global Interrupt##SubPriority=0
 NVIC.Configuration##PriorityGroup=4 bits For Preemption Priority 0 bit For Sub Priority
 NVIC.Non Maskable Interrupt##Enabled=TRUE
 NVIC.Non Maskable Interrupt##PreemptionPriority=0

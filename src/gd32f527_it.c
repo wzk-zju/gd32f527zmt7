@@ -41,6 +41,7 @@ OF SUCH DAMAGE.
 
 /* External Includes*/
 /* user code [External Includes] begin */
+#include "bsp/peripheral/bsp_timer.h"
 #include "i2c.h"
 #include "spi.h"
 #include "can.h"
@@ -457,6 +458,42 @@ void CAN0_EWMC_IRQHandler (void)
 }
 
 /*!
+    \brief      TIMER0 Update And TIMER9 Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void TIMER0_UP_TIMER9_IRQHandler(void)
+{
+    /* user code [TIMER0_UP_TIMER9_IRQn local 0] begin */
+
+    MX_TIM_IRQHandler(TIMER0);
+    /* user code [TIMER0_UP_TIMER9_IRQn local 0] end */
+
+    /* user code [TIMER0_UP_TIMER9_IRQn local 1] begin */
+
+    /* user code [TIMER0_UP_TIMER9_IRQn local 1] end */
+}
+
+/*!
+    \brief      TIMER1 Global Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void TIMER1_IRQHandler(void)
+{
+    /* user code [TIMER1_IRQn local 0] begin */
+
+    MX_TIM_IRQHandler(TIMER1);
+    /* user code [TIMER1_IRQn local 0] end */
+
+    /* user code [TIMER1_IRQn local 1] begin */
+
+    /* user code [TIMER1_IRQn local 1] end */
+}
+
+/*!
     \brief      I2C0 Event From EXTI Interrupt Handler
     \param[in]  none
     \param[out] none
@@ -624,6 +661,24 @@ void SPI2_IRQHandler(void)
     /* user code [SPI2_IRQn local 1] begin */
 
     /* user code [SPI2_IRQn local 1] end */
+}
+
+/*!
+    \brief      TIMER6 Interrupt Handler
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void TIMER6_IRQHandler(void)
+{
+    /* user code [TIMER6_IRQn local 0] begin */
+
+    MX_TIM_IRQHandler(TIMER6);
+    /* user code [TIMER6_IRQn local 0] end */
+
+    /* user code [TIMER6_IRQn local 1] begin */
+
+    /* user code [TIMER6_IRQn local 1] end */
 }
 
 /*!

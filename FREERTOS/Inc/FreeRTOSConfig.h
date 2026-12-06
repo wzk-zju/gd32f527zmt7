@@ -49,6 +49,8 @@ extern uint32_t SystemCoreClock;
 #endif
 /* user code [External Includes] begin */
 
+#include "bsp_timer.h"
+
 /* user code [External Includes] end */
 
 /* Private Type Definitions */
@@ -111,7 +113,7 @@ extern uint32_t SystemCoreClock;
 
 
 /* Run time and task stats gathering related definitions. */
-#define configGENERATE_RUN_TIME_STATS                 (0U)
+#define configGENERATE_RUN_TIME_STATS                 (1U)
 #define configUSE_STATS_FORMATTING_FUNCTIONS          (0U)
 #define configUSE_TRACE_FACILITY                      (1U)
 
@@ -171,6 +173,10 @@ standard names. */
 #define xPortPendSVHandler                            PendSV_Handler
 
 /* user code [Shared Macros] begin */
+
+#define configRUN_TIME_COUNTER_TYPE                   uint64_t
+#define portCONFIGURE_TIMER_FOR_RUN_TIME_STATS()      configureTimerForRunTimeStats()
+#define portGET_RUN_TIME_COUNTER_VALUE()              getRunTimeCounterValue()
 
 
 

@@ -27,6 +27,11 @@ void bsp_timebase_start(void);
 uint32_t bsp_timebase_millis(void);
 void bsp_modbus_timer_init(void);
 
+/* ST 兼容时基。返回 TIMER1 启动以来的毫秒数，按 uint32_t 自然回绕。 */
+uint32_t HAL_GetTick(void);
+/* TIMER1 启动后可忙等待，等待期间须允许 TIMER1 更新中断执行。 */
+void HAL_Delay(uint32_t Delay);
+
 /* 兼容已有 BSP 调用方。运行统计只在调度器启动时初始化。 */
 void bsp_runtime_timer_start(void);
 uint64_t bsp_runtime_timer_ticks(void);

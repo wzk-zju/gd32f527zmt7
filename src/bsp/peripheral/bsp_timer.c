@@ -79,6 +79,26 @@ uint32_t bsp_timebase_millis(void)
     return timebase_millis;
 }
 
+uint32_t HAL_GetTick(void)
+{
+    return bsp_timebase_millis();
+}
+
+void HAL_Delay(uint32_t Delay)
+{
+    const uint32_t start = HAL_GetTick();
+    uint32_t wait = Delay;
+
+    /* 沿用 ST 的最短等待语义，补偿起点到下一个毫秒 tick 不足 1 ms 的情况。 */
+    if(wait < UINT32_MAX) {
+        ++wait;
+    }
+
+    while((HAL_GetTick() - start) < wait) {
+        /* 无符号差值可跨越毫秒计数回绕。 */
+    }
+}
+
 static void timebase_irq_handler(void)
 {
     if(SET == timer_interrupt_flag_get(TIMER1, TIMER_INT_FLAG_UP)) {

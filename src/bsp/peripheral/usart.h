@@ -3,42 +3,59 @@
 
 #include <stdint.h>
 #include "gd32f527_usart.h"
+#include "hal_compat.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#define MX_USART_OK     0U
-#define MX_USART_ERROR  1U
-#define MX_USART_BUSY   2U
+typedef struct BSP_UART_DMA_Handle DMA_HandleTypeDef;
 
-typedef enum
+typedef struct
 {
-	MX_USART_RX_ERROR,
-	MX_USART_RX_DMA_ERROR,
-	MX_USART_TX_DMA_ERROR
-}eMxUsart_ErrorType;
+    uint32_t Instance;
+    DMA_HandleTypeDef *hdmarx;
+    DMA_HandleTypeDef *hdmatx;
+    volatile uint32_t ErrorCode;
+} UART_HandleTypeDef;
 
-/* 在 EB 初始化后提交定长收发，返回值表示是否提交成功。
- * USART1 使用中断，USART0 和 USART5 使用单次 DMA。缓冲区须保留至回调或取消接收。
- * DMA 缓冲区须位于 DMA 可访问的内存。RS-485 方向由驱动在发送期间控制。 */
-uint8_t MX_USART_Receive_IT(uint32_t Usart, uint8_t *pData, uint16_t Length);
-uint8_t MX_USART_Transmit_IT(uint32_t Usart, const uint8_t *pData, uint16_t Length);
-uint8_t MX_USART_Receive_DMA(uint32_t Usart, uint8_t *pData, uint16_t Length);
-uint8_t MX_USART_Transmit_DMA(uint32_t Usart, const uint8_t *pData, uint16_t Length);
+#define HAL_UART_ERROR_NONE 0x00U
+#define HAL_UART_ERROR_PE   0x01U
+#define HAL_UART_ERROR_NE   0x02U
+#define HAL_UART_ERROR_FE   0x04U
+#define HAL_UART_ERROR_ORE  0x08U
+#define HAL_UART_ERROR_DMA  0x10U
 
-/* 取消当前接收并丢弃未读字节，供上层超时后重新提交。 */
-uint8_t MX_USART_AbortReceive(uint32_t Usart);
+#define UART_FLAG_ORE       USART_STAT0_ORERR
 
-/* 由 EB 用户区中的 USART、DMA 中断入口转发。 */
+extern UART_HandleTypeDef huart1; /* 对应 GD32 USART0 (AFE BQ79718) */
+extern UART_HandleTypeDef huart6; /* 对应 GD32 USART5 (外部 RS-485) */
+
+/* 与上层 STM32 HAL 调用完全一致的接口 */
+HAL_StatusTypeDef HAL_UART_Init(UART_HandleTypeDef *huart);
+HAL_StatusTypeDef HAL_UART_DeInit(UART_HandleTypeDef *huart);
+HAL_StatusTypeDef HAL_UART_Transmit(UART_HandleTypeDef *huart, const uint8_t *pData, uint16_t Size, uint32_t Timeout);
+HAL_StatusTypeDef HAL_UART_Receive_DMA(UART_HandleTypeDef *huart, uint8_t *pData, uint16_t Size);
+HAL_StatusTypeDef HAL_UART_Transmit_DMA(UART_HandleTypeDef *huart, const uint8_t *pData, uint16_t Size);
+HAL_StatusTypeDef HAL_UART_AbortReceive(UART_HandleTypeDef *huart);
+
+HAL_StatusTypeDef HAL_DMA_Init(DMA_HandleTypeDef *hdma);
+HAL_StatusTypeDef HAL_DMA_DeInit(DMA_HandleTypeDef *hdma);
+uint32_t HAL_DMA_GetCounter(const DMA_HandleTypeDef *hdma);
+void HAL_UART_ClearFlag(UART_HandleTypeDef *huart, uint32_t Flag);
+
+#define __HAL_DMA_GET_COUNTER(__HANDLE__)          HAL_DMA_GetCounter(__HANDLE__)
+#define __HAL_UART_CLEAR_FLAG(__HANDLE__, __FLAG__) HAL_UART_ClearFlag((__HANDLE__), (__FLAG__))
+
+/* 弱定义回调（在你的业务文件中重写，例如释放 uart1_RxCbkSemaphore） */
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart);
+void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart);
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart);
+
+/* 供中断向量表调用的转发入口 */
 void MX_USART_IRQHandler(uint32_t Usart);
 void MX_USART_RxDMA_IRQHandler(uint32_t Usart);
 void MX_USART_TxDMA_IRQHandler(uint32_t Usart);
-
-/* 可由上层覆盖的弱回调，均从中断中调用。Usart 用于区分外设。 */
-void MX_USART_RxCpltCallback(uint32_t Usart);
-void MX_USART_TxCpltCallback(uint32_t Usart);
-void MX_USART_ErrorCallback(uint32_t Usart, eMxUsart_ErrorType Error);
 
 #ifdef __cplusplus
 }

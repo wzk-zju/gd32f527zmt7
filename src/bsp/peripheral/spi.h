@@ -3,19 +3,11 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "hal_compat.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-/* 保留旧设备驱动使用的状态类型和值，底层由 GD32 标准库实现。 */
-typedef enum
-{
-	HAL_OK = 0,
-	HAL_ERROR,
-	HAL_BUSY,
-	HAL_TIMEOUT
-}HAL_StatusTypeDef;
 
 typedef enum
 {

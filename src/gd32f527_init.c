@@ -114,6 +114,9 @@ void msd_clock_init(void)
     rcu_osci_on(RCU_HXTAL);
     while (rcu_osci_stab_wait(RCU_HXTAL) != SUCCESS);
 
+    rcu_osci_on(RCU_IRC32K);
+    while (rcu_osci_stab_wait(RCU_IRC32K) != SUCCESS);
+
     RCU_APB1EN |= RCU_APB1EN_PMUEN;
     PMU_CTL |= PMU_CTL_LDOVS;
 
@@ -874,6 +877,28 @@ void msd_enet_deinit(void)
     /* user code [enet_deinit local 1] begin */
 
     /* user code [enet_deinit local 1] end */
+}
+
+/*!
+    \brief      FWDGT initialization function
+    \param[in]  none
+    \param[out] none
+    \retval     none
+*/
+void msd_fwdgt_init(void)
+{
+    /* user code [fwdgt_init local 0] begin */
+
+    /* user code [fwdgt_init local 0] end */
+
+    fwdgt_prescaler_value_config(FWDGT_PSC_DIV64);
+    fwdgt_reload_value_config(4095);
+
+    /* user code [fwdgt_init local 1] begin */
+
+    fwdgt_write_disable();
+
+    /* user code [fwdgt_init local 1] end */
 }
 
 /*!

@@ -13,6 +13,7 @@ PINOUT.PERIPHERAL.NODE.TIMER0.Clock Source=Internal Clock
 PINOUT.PERIPHERAL.NODE.TIMER1.Clock Source=Internal Clock
 PINOUT.PERIPHERAL.NODE.TIMER6.Clock Source=Internal Clock
 PINOUT.PERIPHERAL.NODE.TIMER6.Single Pulse Mode Enable=true
+PINOUT.PERIPHERAL.NODE.FWDGT.FWDGT Enable=true
 PINOUT.PERIPHERAL.NODE.ADC2.IN6=true
 PINOUT.PERIPHERAL.NODE.ADC2.IN5=true
 PINOUT.PERIPHERAL.NODE.ADC2.IN8=true
@@ -392,6 +393,8 @@ RCU.AHB Prescaler=/1
 RCU.APB2 Prescaler=/4
 
 [<PeriConfigContent>]
+GENERALCONGIG.FWDGT.FWDGTConfiguration##FreeWatchdogTimerPrescalerSelection=PSC-Div64
+GENERALCONGIG.FWDGT.FWDGTConfiguration##FreeWatchdogTimerCounterReloadValue=4095
 GENERALCONGIG.TIMER0.TIMERBasicConfiguration##PrescalerValue=9999
 GENERALCONGIG.TIMER0.TIMERBasicConfiguration##CounterAutoReloadValue=65535
 GENERALCONGIG.TIMER1.TIMERBasicConfiguration##PrescalerValue=99

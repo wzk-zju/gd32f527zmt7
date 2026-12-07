@@ -270,6 +270,7 @@ void msd_can1_init(void);
 void msd_can1_deinit(void);
 void msd_enet_init(void);
 void msd_enet_deinit(void);
+void msd_fwdgt_init(void);
 void msd_i2c0_init(void);
 void msd_i2c0_deinit(void);
 void msd_i2c1_init(void);

@@ -105,6 +105,7 @@ int main(void)
     msd_can0_init();
     msd_can1_init();
     msd_enet_init();
+    msd_fwdgt_init();
     msd_i2c0_init();
     msd_i2c1_init();
     msd_i2c2_init();

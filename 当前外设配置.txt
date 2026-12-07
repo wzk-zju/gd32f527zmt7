@@ -27,12 +27,15 @@ PB0 由 EB 初始化为 LOW。
 ADC0：12bit右对齐，扫描IN3/IN4，2个rank；ADC2：扫描IN0/4/5/6/7/8/9/10/
 12/13/14/15，12个rank；3cycles采样（尚需按模拟源阻抗板测）；软件触发，
 未启用/校准/启动ADC转换；无连续采样、硬件过采样或模拟看门狗。
-CAN0/1：普通模式，50MHz时钟，Prescaler9、SJW1、BS1=3、BS2=2；实际约
-925925.93bit/s，沿用原值，接实际总线前需按对端速率配置；无接收过滤器。
+CAN0/1：普通模式，50MHz时钟，Prescaler=5、SJW=1 TQ、BS1=16 TQ、BS2=3 TQ。
+两路均为 500 kbit/s，采样点 85%；EB 初始化时尚未装载接收过滤器。
 自动重传/离线恢复/唤醒/时间触发均关闭，CAN1过滤器起始bank14，无CAN DMA。
 I2C0/1/2：100kHz、7bit、own address0、duty2，开漏；I2C2 使用板上 4.7 kΩ 上拉。模拟滤波开、数字滤波关，
 SCL拉伸开，ACK初始关，PEC/双地址/广播关；没有事务驱动和从机地址配置。
-SPI0/1/2：全双工主机、8bit、MSB、模式0、软件NSS、/2，SCK25MHz，无CRC/TI。
+SPI0/1/2：全双工主机、8bit、MSB、软件NSS，无CRC/TI。模式沿用 ST 模板。
+SPI0/1 为模式 3（CPOL=1、CPHA=1），50 MHz / 64，SCK 781.25 kHz。
+SPI2 为模式 1（CPOL=0、CPHA=1），50 MHz / 256，SCK 195.3125 kHz。
+在当前时钟下，以上为最接近 ST 模板 656.25 kHz 和 164.0625 kHz 的档位。
 USART0/1/5：115200、8N1、RX/TX开、16倍过采样、3位采样、LSB、无流控/反相。
 所有引脚AF/上下拉/输出档位和初始化参数见下表与.gdc配置。
 NVIC：4位抢占/0位子优先级；ENET=5，新外设/DMA=6，I2C=7，SysTick=15，ECC=0。
@@ -583,6 +586,21 @@ RCU.AHB Prescaler=/1
 RCU.APB2 Prescaler=/4
 
 [<PeriConfigContent>]
+GENERALCONGIG.CAN0.BasicParameter##bitTimeConfiguration##BaudratePrescaler=5
+GENERALCONGIG.CAN0.BasicParameter##bitTimeConfiguration##TimeSegment1=16
+GENERALCONGIG.CAN0.BasicParameter##bitTimeConfiguration##TimeSegment2=3
+GENERALCONGIG.CAN1.BasicParameter##bitTimeConfiguration##BaudratePrescaler=5
+GENERALCONGIG.CAN1.BasicParameter##bitTimeConfiguration##TimeSegment1=16
+GENERALCONGIG.CAN1.BasicParameter##bitTimeConfiguration##TimeSegment2=3
+GENERALCONGIG.SPI0.ClockParameters##Prescaler(ForBaudRate)=64
+GENERALCONGIG.SPI0.ClockParameters##ClockPolarity(CKPL)=High
+GENERALCONGIG.SPI0.ClockParameters##ClockPhase(CKPH)=2 Edges
+GENERALCONGIG.SPI1.ClockParameters##Prescaler(ForBaudRate)=64
+GENERALCONGIG.SPI1.ClockParameters##ClockPolarity(CKPL)=High
+GENERALCONGIG.SPI1.ClockParameters##ClockPhase(CKPH)=2 Edges
+GENERALCONGIG.SPI2.ClockParameters##Prescaler(ForBaudRate)=256
+GENERALCONGIG.SPI2.ClockParameters##ClockPolarity(CKPL)=Low
+GENERALCONGIG.SPI2.ClockParameters##ClockPhase(CKPH)=2 Edges
 GENERALCONGIG.FWDGT.FWDGTConfiguration##FreeWatchdogTimerPrescalerSelection=PSC-Div64
 GENERALCONGIG.FWDGT.FWDGTConfiguration##FreeWatchdogTimerCounterReloadValue=4095
 GENERALCONGIG.TIMER0.TIMERBasicConfiguration##PrescalerValue=9999
@@ -606,9 +624,9 @@ GENERALCONGIG.LWIPOptionFunctionConfiguration.LWIP_LWIPEnable_TRUELWIPIPAddressC
 GENERALCONGIG.LWIPOptionFunctionConfiguration.LWIP_LWIPEnable_TRUELWIPIPAddressConfiguration##IPAddress=172:30:1:154
 GENERALCONGIG.LWIPOptionFunctionConfiguration.LWIP_LWIPEnable_TRUETCPIPCoreLockingConfiguration##TCPIPCoreLocking=Enable
 GENERALCONGIG.LWIPChecksumConfiguration.LWIP_LWIPEnable_TRUELWIPChecksumConfiguration##ChecksumByHardware=Disable
-GENERALCONGIG.SPI2.ClockParameters##BaudRate=25000.00000
-GENERALCONGIG.SPI0.ClockParameters##BaudRate=25000.00000
-GENERALCONGIG.SPI1.ClockParameters##BaudRate=25000.00000
+GENERALCONGIG.SPI2.ClockParameters##BaudRate=195.31250
+GENERALCONGIG.SPI0.ClockParameters##BaudRate=781.25000
+GENERALCONGIG.SPI1.ClockParameters##BaudRate=781.25000
 GENERALCONGIG.ADC2.RoutineSequenceSettings##Rank2##Channel=Channel5
 GENERALCONGIG.ADC2.RoutineSequenceSettings##RoutineSequenceLength=12
 GENERALCONGIG.ADC2.RoutineSequenceSettings##Rank8##Channel=Channel12

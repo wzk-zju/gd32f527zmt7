@@ -674,10 +674,10 @@ void msd_can0_init(void)
     can0_parameter.auto_retrans = DISABLE;
     can0_parameter.rec_fifo_overwrite = DISABLE;
     can0_parameter.trans_fifo_order = DISABLE;
-    can0_parameter.prescaler = 9;
+    can0_parameter.prescaler = 5;
     can0_parameter.resync_jump_width = CAN_BT_SJW_1TQ;
-    can0_parameter.time_segment_1 = CAN_BT_BS1_3TQ;
-    can0_parameter.time_segment_2 = CAN_BT_BS2_2TQ;
+    can0_parameter.time_segment_1 = CAN_BT_BS1_16TQ;
+    can0_parameter.time_segment_2 = CAN_BT_BS2_3TQ;
     can_init(CAN0, &can0_parameter);
 
     can1_filter_start_bank(14);
@@ -745,10 +745,10 @@ void msd_can1_init(void)
     can1_parameter.auto_retrans = DISABLE;
     can1_parameter.rec_fifo_overwrite = DISABLE;
     can1_parameter.trans_fifo_order = DISABLE;
-    can1_parameter.prescaler = 9;
+    can1_parameter.prescaler = 5;
     can1_parameter.resync_jump_width = CAN_BT_SJW_1TQ;
-    can1_parameter.time_segment_1 = CAN_BT_BS1_3TQ;
-    can1_parameter.time_segment_2 = CAN_BT_BS2_2TQ;
+    can1_parameter.time_segment_1 = CAN_BT_BS1_16TQ;
+    can1_parameter.time_segment_2 = CAN_BT_BS2_3TQ;
     can_init(CAN1, &can1_parameter);
 
     can1_filter_start_bank(14);
@@ -1183,9 +1183,9 @@ void msd_spi0_init(void)
     spi0_parameter.trans_mode = SPI_TRANSMODE_FULLDUPLEX;
     spi0_parameter.nss = SPI_NSS_SOFT;
     spi0_parameter.endian = SPI_ENDIAN_MSB;
-    spi0_parameter.clock_polarity_phase = SPI_CK_PL_LOW_PH_1EDGE;
+    spi0_parameter.clock_polarity_phase = SPI_CK_PL_HIGH_PH_2EDGE;
     spi0_parameter.frame_size = SPI_FRAMESIZE_8BIT;
-    spi0_parameter.prescale = SPI_PSC_2;
+    spi0_parameter.prescale = SPI_PSC_64;
     spi_init(SPI0, &spi0_parameter);
 
     dma_single_data_para_struct_init(&spi0_tx_dma_single_data_parameter);
@@ -1290,9 +1290,9 @@ void msd_spi1_init(void)
     spi1_parameter.trans_mode = SPI_TRANSMODE_FULLDUPLEX;
     spi1_parameter.nss = SPI_NSS_SOFT;
     spi1_parameter.endian = SPI_ENDIAN_MSB;
-    spi1_parameter.clock_polarity_phase = SPI_CK_PL_LOW_PH_1EDGE;
+    spi1_parameter.clock_polarity_phase = SPI_CK_PL_HIGH_PH_2EDGE;
     spi1_parameter.frame_size = SPI_FRAMESIZE_8BIT;
-    spi1_parameter.prescale = SPI_PSC_2;
+    spi1_parameter.prescale = SPI_PSC_64;
     spi_init(SPI1, &spi1_parameter);
 
     dma_single_data_para_struct_init(&spi1_rx_dma_single_data_parameter);
@@ -1397,9 +1397,9 @@ void msd_spi2_init(void)
     spi2_parameter.trans_mode = SPI_TRANSMODE_FULLDUPLEX;
     spi2_parameter.nss = SPI_NSS_SOFT;
     spi2_parameter.endian = SPI_ENDIAN_MSB;
-    spi2_parameter.clock_polarity_phase = SPI_CK_PL_LOW_PH_1EDGE;
+    spi2_parameter.clock_polarity_phase = SPI_CK_PL_LOW_PH_2EDGE;
     spi2_parameter.frame_size = SPI_FRAMESIZE_8BIT;
-    spi2_parameter.prescale = SPI_PSC_2;
+    spi2_parameter.prescale = SPI_PSC_256;
     spi_init(SPI2, &spi2_parameter);
 
     dma_single_data_para_struct_init(&spi2_rx_dma_single_data_parameter);

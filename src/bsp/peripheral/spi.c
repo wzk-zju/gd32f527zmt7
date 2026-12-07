@@ -1,265 +1,313 @@
-/* Includes ------------------------------------------------------------------*/
 #include "spi.h"
 #include "gd32f527_init.h"
-#include "FreeRTOS.h"
-#include "task.h"
-#include "semphr.h"
+#include <stddef.h>
 
-#define SPI_ERROR_FLAGS   (SPI_FLAG_RXORERR | SPI_FLAG_CONFERR | SPI_FLAG_CRCERR | SPI_FLAG_FERR)
-#define SPI_DMA_ERRORS    (DMA_FLAG_FEE | DMA_FLAG_SDE | DMA_FLAG_TAE)
-#define SPI_DMA_FLAGS     (SPI_DMA_ERRORS | DMA_FLAG_FTF | DMA_FLAG_HTF)
-#define SPI_DMA_IRQS      (DMA_INT_SDE | DMA_INT_TAE | DMA_INT_FTF)
-#define SPI_DMA_RX_DONE   0x01U
-#define SPI_DMA_TX_DONE   0x02U
+#define SPI_ERROR_FLAGS (SPI_FLAG_RXORERR | SPI_FLAG_CONFERR | SPI_FLAG_CRCERR | SPI_FLAG_FERR)
+#define SPI_DMA_ERRORS  (DMA_FLAG_FEE | DMA_FLAG_SDE | DMA_FLAG_TAE)
+#define SPI_DMA_FLAGS   (SPI_DMA_ERRORS | DMA_FLAG_FTF | DMA_FLAG_HTF)
+#define SPI_DMA_IRQS    (DMA_INT_SDE | DMA_INT_TAE | DMA_INT_FTF | DMA_INT_FEE)
+
+#define SPI_DMA_RX_DONE 0x01U
+#define SPI_DMA_TX_DONE 0x02U
+
+typedef enum
+{
+    SPI_XFER_NONE = 0,
+    SPI_XFER_TX,
+    SPI_XFER_RX,
+    SPI_XFER_TX_RX
+} spi_xfer_dir_t;
 
 typedef struct
 {
-	uint32_t Spi;
-	uint32_t Dma;
-	dma_channel_enum Rx;
-	dma_channel_enum Tx;
-	void (*Init)(void);
-}sMxSpi_ConfigType;
+    uint32_t spi;
+    uint32_t dma;
+    dma_channel_enum rx_ch;
+    dma_channel_enum tx_ch;
+    SPI_HandleTypeDef *hal;
+    void (*hw_init)(void);
+    volatile spi_xfer_dir_t dir;
+    volatile uint8_t dma_done;
+} spi_bus_ctx_t;
 
-typedef struct
-{
-	SemaphoreHandle_t Lock;
-	SemaphoreHandle_t Complete;
-	volatile bool DmaActive;
-	volatile bool DmaError;
-	volatile uint8_t DmaDone;
-}sMxSpi_StateType;
+SPI_HandleTypeDef hspi1 = {.Instance = SPI0, .State = HAL_SPI_STATE_READY, .ErrorCode = HAL_SPI_ERROR_NONE};
+SPI_HandleTypeDef hspi2 = {.Instance = SPI1, .State = HAL_SPI_STATE_READY, .ErrorCode = HAL_SPI_ERROR_NONE};
+SPI_HandleTypeDef hspi3 = {.Instance = SPI2, .State = HAL_SPI_STATE_READY, .ErrorCode = HAL_SPI_ERROR_NONE};
 
-typedef struct
+static spi_bus_ctx_t s_buses[MX_SPI_BUS_COUNT] =
 {
-	TickType_t Start;
-	TickType_t Limit;
-}sMxSpi_TimeoutType;
-
-/* 与 GD32F527ZMT7_BCU.gdc 中的 DMA 通道对应。 */
-static const sMxSpi_ConfigType SpiConfig[MX_SPI_BUS_COUNT] =
-{
-	[MX_SPI_BUS_0] = {SPI0, DMA1, DMA_CH0, DMA_CH3, msd_spi0_init},
-	[MX_SPI_BUS_1] = {SPI1, DMA0, DMA_CH3, DMA_CH4, msd_spi1_init},
-	[MX_SPI_BUS_2] = {SPI2, DMA0, DMA_CH0, DMA_CH7, msd_spi2_init}
+    [MX_SPI_BUS_0] = {SPI0, DMA1, DMA_CH0, DMA_CH3, &hspi1, msd_spi0_init, SPI_XFER_NONE, 0U},
+    [MX_SPI_BUS_1] = {SPI1, DMA0, DMA_CH3, DMA_CH4, &hspi2, msd_spi1_init, SPI_XFER_NONE, 0U},
+    [MX_SPI_BUS_2] = {SPI2, DMA0, DMA_CH0, DMA_CH7, &hspi3, msd_spi2_init, SPI_XFER_NONE, 0U},
 };
 
-static sMxSpi_StateType SpiState[MX_SPI_BUS_COUNT];
+/* 用于仅接收(Receive_DMA)或上层传入 (uint8_t*)0xFF 时的哑发送字节，以及仅发送时的哑接收桶 */
+static const uint8_t s_dummy_tx = 0xFFU;
+static uint8_t s_dummy_rx;
 
-/* 初始化一次。分配失败时，下一次调用可继续尝试。 */
-void MX_SPI_Init(eMxSpi_BusType Bus)
+/* ---------------- 内部基础工具 ---------------- */
+
+static inline uint32_t irq_lock(void)
 {
-	if(((unsigned int)Bus >= MX_SPI_BUS_COUNT) || (0U != __get_IPSR()))
-	{
-		return;
-	}
-	sMxSpi_StateType *State = &SpiState[Bus];
-	taskENTER_CRITICAL();
-	if(NULL == State->Lock)
-	{
-		State->Lock = xSemaphoreCreateMutex();
-	}
-	if((NULL != State->Lock) && (NULL == State->Complete))
-	{
-		State->Complete = xSemaphoreCreateBinary();
-	}
-	taskEXIT_CRITICAL();
+    uint32_t mask = __get_PRIMASK();
+    __disable_irq();
+    return mask;
 }
 
-/* 一笔事务的 DMA 等待和总线收尾共用超时预算。 */
-static TickType_t SPI_TicksLeft(const sMxSpi_TimeoutType *Time)
+static inline void irq_unlock(uint32_t mask)
 {
-	if(portMAX_DELAY == Time->Limit)
-	{
-		return portMAX_DELAY;
-	}
-	TickType_t Elapsed = xTaskGetTickCount() - Time->Start;
-	return (Elapsed < Time->Limit) ? (Time->Limit - Elapsed) : 0U;
+    __set_PRIMASK(mask);
 }
 
-/* 轮询收发标志或总线空闲状态，同时检查 SPI 错误。 */
-static HAL_StatusTypeDef SPI_WaitFlag(uint32_t Spi, uint32_t Flag, FlagStatus Expected,
-		const sMxSpi_TimeoutType *Time)
+static spi_bus_ctx_t *get_bus_by_hal(const SPI_HandleTypeDef *hspi)
 {
-	for(;;)
-	{
-		if(SET == spi_i2s_flag_get(Spi, SPI_ERROR_FLAGS))
-		{
-			return HAL_ERROR;
-		}
-		if(Expected == spi_i2s_flag_get(Spi, Flag))
-		{
-			return HAL_OK;
-		}
-		if(0U == SPI_TicksLeft(Time))
-		{
-			return HAL_TIMEOUT;
-		}
-	}
+    if (hspi == NULL)
+    {
+        return NULL;
+    }
+    for (size_t i = 0; i < MX_SPI_BUS_COUNT; ++i)
+    {
+        if (s_buses[i].hal == hspi)
+        {
+            return &s_buses[i];
+        }
+    }
+    return NULL;
 }
 
-/* 全双工主机每发一字节便读一字节。仅读时发 0xFF，单发时丢弃接收数据。 */
-static HAL_StatusTypeDef SPI_PollTransfer(uint32_t Spi, const uint8_t *Tx, uint8_t *Rx,
-		uint16_t Size, const sMxSpi_TimeoutType *Time)
+static void dma_stop_ch(uint32_t dma, dma_channel_enum ch)
 {
-	for(uint16_t Index = 0U; Index < Size; Index++)
-	{
-		HAL_StatusTypeDef Status = SPI_WaitFlag(Spi, SPI_FLAG_TBE, SET, Time);
-		if(HAL_OK != Status)
-		{
-			return Status;
-		}
-		spi_i2s_data_transmit(Spi, (NULL != Tx) ? Tx[Index] : 0xFFU);
-		Status = SPI_WaitFlag(Spi, SPI_FLAG_RBNE, SET, Time);
-		if(HAL_OK != Status)
-		{
-			return Status;
-		}
-		uint8_t Data = (uint8_t)spi_i2s_data_receive(Spi);
-		if(NULL != Rx)
-		{
-			Rx[Index] = Data;
-		}
-	}
-	return HAL_OK;
+    dma_interrupt_disable(dma, ch, SPI_DMA_IRQS);
+    dma_channel_disable(dma, ch);
+    while ((DMA_CHCTL(dma, ch) & DMA_CHXCTL_CHEN) != 0U)
+    {
+    }
+    dma_flag_clear(dma, ch, SPI_DMA_FLAGS);
 }
 
-/* 停止指定通道，等正在搬运的数据退出 DMA 后再清标志。 */
-static void SPI_StopDma(uint32_t Dma, dma_channel_enum Channel)
+static void dma_start_ch(uint32_t dma, dma_channel_enum ch, uint32_t mem_addr, uint16_t size, bool mem_inc)
 {
-	dma_interrupt_disable(Dma, Channel, SPI_DMA_IRQS);
-	dma_interrupt_disable(Dma, Channel, DMA_INT_FEE);
-	dma_channel_disable(Dma, Channel);
-	while(0U != (DMA_CHCTL(Dma, Channel) & DMA_CHXCTL_CHEN))
-	{
-	}
-	dma_flag_clear(Dma, Channel, SPI_DMA_FLAGS);
+    dma_flag_clear(dma, ch, SPI_DMA_FLAGS);
+    if (mem_inc)
+    {
+        dma_memory_address_generation_config(dma, ch, DMA_MEMORY_INCREASE_ENABLE);
+    }
+    else
+    {
+        dma_memory_address_generation_config(dma, ch, DMA_MEMORY_INCREASE_DISABLE);
+    }
+    dma_memory_address_config(dma, ch, DMA_MEMORY_0, mem_addr);
+    dma_transfer_number_config(dma, ch, size);
+    dma_interrupt_enable(dma, ch, SPI_DMA_IRQS);
+    dma_channel_enable(dma, ch);
 }
 
-/* EB 已设置通道方向和宽度，每次传输只更新缓冲区地址和长度。 */
-static void SPI_EnableDma(uint32_t Dma, dma_channel_enum Channel, uint8_t *Buffer, uint16_t Size)
+static void clear_spi_rx_and_ovr(uint32_t spi)
 {
-	dma_flag_clear(Dma, Channel, SPI_DMA_FLAGS);
-	dma_memory_address_config(Dma, Channel, DMA_MEMORY_0, (uint32_t)(uintptr_t)Buffer);
-	dma_transfer_number_config(Dma, Channel, Size);
-	dma_interrupt_enable(Dma, Channel, SPI_DMA_IRQS);
-	dma_interrupt_enable(Dma, Channel, DMA_INT_FEE);
-	dma_channel_enable(Dma, Channel);
+    while (SET == spi_i2s_flag_get(spi, SPI_FLAG_RBNE))
+    {
+        (void)spi_i2s_data_receive(spi);
+    }
+    if (SET == spi_i2s_flag_get(spi, SPI_FLAG_RXORERR))
+    {
+        (void)spi_i2s_data_receive(spi);
+        (void)SPI_STAT(spi);
+    }
 }
 
-/* 停止发出新的 DMA 请求，并屏蔽 SPI 错误中断。 */
-static void SPI_DisableDmaRequests(uint32_t Spi)
+static void stop_spi_dma_all(const spi_bus_ctx_t *bus)
 {
-	spi_dma_disable(Spi, SPI_DMA_TRANSMIT);
-	spi_dma_disable(Spi, SPI_DMA_RECEIVE);
-	spi_i2s_interrupt_disable(Spi, SPI_I2S_INT_ERR);
+    spi_dma_disable(bus->spi, SPI_DMA_TRANSMIT);
+    spi_dma_disable(bus->spi, SPI_DMA_RECEIVE);
+    spi_i2s_interrupt_disable(bus->spi, SPI_I2S_INT_ERR);
+    dma_stop_ch(bus->dma, bus->rx_ch);
+    dma_stop_ch(bus->dma, bus->tx_ch);
 }
 
-/* RX 先于 TX 就绪。中断在收发都完成或发生错误时唤醒调用任务。 */
-static HAL_StatusTypeDef SPI_DmaTransfer(const sMxSpi_ConfigType *Config, sMxSpi_StateType *State,
-		uint8_t *Tx, uint8_t *Rx, uint16_t Size, const sMxSpi_TimeoutType *Time)
+/* 统一启动全双工 DMA：主机必须同时驱动 RX 和 TX 通道以产生时钟并排空接收寄存器 */
+static HAL_StatusTypeDef start_dma_xfer(SPI_HandleTypeDef *hspi, const uint8_t *tx, uint8_t *rx,
+                                        uint16_t size, spi_xfer_dir_t dir, HAL_SPI_StateTypeDef busy_state)
 {
-	(void)xSemaphoreTake(State->Complete, 0U);
-	taskENTER_CRITICAL();
-	State->DmaError = false;
-	State->DmaDone = 0U;
-	State->DmaActive = true;
-	SPI_EnableDma(Config->Dma, Config->Rx, Rx, Size);
-	SPI_EnableDma(Config->Dma, Config->Tx, Tx, Size);
-	spi_i2s_interrupt_enable(Config->Spi, SPI_I2S_INT_ERR);
-	spi_dma_enable(Config->Spi, SPI_DMA_RECEIVE);
-	spi_dma_enable(Config->Spi, SPI_DMA_TRANSMIT);
-	taskEXIT_CRITICAL();
+    spi_bus_ctx_t *bus = get_bus_by_hal(hspi);
+    if (bus == NULL || size == 0U)
+    {
+        return HAL_ERROR;
+    }
 
-	BaseType_t Signaled = xSemaphoreTake(State->Complete, SPI_TicksLeft(Time));
-	taskENTER_CRITICAL();
-	State->DmaActive = false;
-	SPI_DisableDmaRequests(Config->Spi);
-	SPI_StopDma(Config->Dma, Config->Rx);
-	SPI_StopDma(Config->Dma, Config->Tx);
-	taskEXIT_CRITICAL();
+    uint32_t mask = irq_lock();
+    if (hspi->State != HAL_SPI_STATE_READY)
+    {
+        irq_unlock(mask);
+        return HAL_BUSY;
+    }
 
-	if(pdTRUE != Signaled)
-	{
-		return HAL_TIMEOUT;
-	}
-	return State->DmaError ? HAL_ERROR : HAL_OK;
+    /* 检查 SPI 是否已使能 */
+    if ((SPI_CTL0(bus->spi) & SPI_CTL0_SPIEN) == 0U)
+    {
+        irq_unlock(mask);
+        return HAL_ERROR;
+    }
+
+    hspi->State = busy_state;
+    hspi->ErrorCode = HAL_SPI_ERROR_NONE;
+    bus->dir = dir;
+    bus->dma_done = 0U;
+
+    clear_spi_rx_and_ovr(bus->spi);
+
+    /* 处理上层可能传入 NULL 或如 (uint8_t *)0xFF 的非指针地址 */
+    bool tx_valid = ((uintptr_t)tx >= 0x1000U);
+    bool rx_valid = (rx != NULL);
+
+    uint32_t tx_addr = tx_valid ? (uint32_t)(uintptr_t)tx : (uint32_t)(uintptr_t)&s_dummy_tx;
+    uint32_t rx_addr = rx_valid ? (uint32_t)(uintptr_t)rx : (uint32_t)(uintptr_t)&s_dummy_rx;
+
+    /* RX 先就绪，再开 TX，避免高速下首字节溢出 */
+    dma_start_ch(bus->dma, bus->rx_ch, rx_addr, size, rx_valid);
+    dma_start_ch(bus->dma, bus->tx_ch, tx_addr, size, tx_valid);
+
+    spi_i2s_interrupt_enable(bus->spi, SPI_I2S_INT_ERR);
+    spi_dma_enable(bus->spi, SPI_DMA_RECEIVE);
+    spi_dma_enable(bus->spi, SPI_DMA_TRANSMIT);
+
+    irq_unlock(mask);
+    return HAL_OK;
 }
 
-/* 调用完成后释放片选和互斥锁。异常时通过 EB 初始化恢复这一路 SPI。 */
-HAL_StatusTypeDef MX_SPI_Transfer(eMxSpi_BusType Bus, MxSpi_SelectType Select,
-		uint8_t *pTxData, uint8_t *pRxData, uint16_t Size, uint32_t Timeout, bool UseDma)
-{
-	if(((unsigned int)Bus >= MX_SPI_BUS_COUNT) || (NULL == Select) || (0U == Size) ||
-			((NULL == pTxData) && (NULL == pRxData)) ||
-			(UseDma && ((NULL == pTxData) || (NULL == pRxData))) ||
-			(0U != __get_IPSR()) || (taskSCHEDULER_RUNNING != xTaskGetSchedulerState()))
-	{
-		return HAL_ERROR;
-	}
-	MX_SPI_Init(Bus);
-	const sMxSpi_ConfigType *Config = &SpiConfig[Bus];
-	sMxSpi_StateType *State = &SpiState[Bus];
-	if((NULL == State->Complete) || (pdTRUE != xSemaphoreTake(State->Lock, portMAX_DELAY)))
-	{
-		return HAL_ERROR;
-	}
+/* ---------------- 对外 STM32 HAL 兼容接口 ---------------- */
 
-	Select(true);
-	sMxSpi_TimeoutType Time = {xTaskGetTickCount(), (UINT32_MAX == Timeout) ? portMAX_DELAY : pdMS_TO_TICKS(Timeout)};
-	HAL_StatusTypeDef Status = UseDma ? SPI_DmaTransfer(Config, State, pTxData, pRxData, Size, &Time)
-			: SPI_PollTransfer(Config->Spi, pTxData, pRxData, Size, &Time);
-	if(HAL_OK == Status)
-	{
-		Status = SPI_WaitFlag(Config->Spi, SPI_FLAG_TBE, SET, &Time);
-	}
-	if(HAL_OK == Status)
-	{
-		/* 写缓冲空以后还要等移位寄存器发完，才能撤销片选。 */
-		Status = SPI_WaitFlag(Config->Spi, SPI_FLAG_TRANS, RESET, &Time);
-	}
-	Select(false);
-	if(HAL_OK != Status)
-	{
-		spi_i2s_deinit(Config->Spi);
-		Config->Init();
-	}
-	xSemaphoreGive(State->Lock);
-	return Status;
+HAL_StatusTypeDef HAL_SPI_Transmit_DMA(SPI_HandleTypeDef *hspi, uint8_t *pData, uint16_t Size)
+{
+    if (pData == NULL)
+    {
+        return HAL_ERROR;
+    }
+    return start_dma_xfer(hspi, pData, NULL, Size, SPI_XFER_TX, HAL_SPI_STATE_BUSY_TX);
 }
 
-/* 分别记录两个 DMA 通道的完成标志，错误优先于完成通知。 */
+HAL_StatusTypeDef HAL_SPI_Receive_DMA(SPI_HandleTypeDef *hspi, uint8_t *pData, uint16_t Size)
+{
+    if (pData == NULL)
+    {
+        return HAL_ERROR;
+    }
+    return start_dma_xfer(hspi, NULL, pData, Size, SPI_XFER_RX, HAL_SPI_STATE_BUSY_RX);
+}
+
+HAL_StatusTypeDef HAL_SPI_TransmitReceive_DMA(SPI_HandleTypeDef *hspi, uint8_t *pTxData, uint8_t *pRxData, uint16_t Size)
+{
+    if (pTxData == NULL || pRxData == NULL)
+    {
+        return HAL_ERROR;
+    }
+    return start_dma_xfer(hspi, pTxData, pRxData, Size, SPI_XFER_TX_RX, HAL_SPI_STATE_BUSY_TX_RX);
+}
+
+HAL_SPI_StateTypeDef HAL_SPI_GetState(const SPI_HandleTypeDef *hspi)
+{
+    return (hspi != NULL) ? hspi->State : HAL_SPI_STATE_RESET;
+}
+
+/* ---------------- 弱定义回调函数 ---------------- */
+
+__attribute__((weak)) void HAL_SPI_TxCpltCallback(SPI_HandleTypeDef *hspi)   { (void)hspi; }
+__attribute__((weak)) void HAL_SPI_RxCpltCallback(SPI_HandleTypeDef *hspi)   { (void)hspi; }
+__attribute__((weak)) void HAL_SPI_TxRxCpltCallback(SPI_HandleTypeDef *hspi) { (void)hspi; }
+__attribute__((weak)) void HAL_SPI_ErrorCallback(SPI_HandleTypeDef *hspi)    { (void)hspi; }
+
+/* ---------------- 中断处理函数 ---------------- */
+
 void MX_SPI_IRQHandler(eMxSpi_BusType Bus)
 {
-	const sMxSpi_ConfigType *Config = &SpiConfig[Bus];
-	sMxSpi_StateType *State = &SpiState[Bus];
-	BaseType_t HigherPriorityTaskWoken = pdFALSE;
+    if ((unsigned int)Bus >= MX_SPI_BUS_COUNT)
+    {
+        return;
+    }
 
-	if(State->DmaActive)
-	{
-		State->DmaError = (SET == spi_i2s_flag_get(Config->Spi, SPI_ERROR_FLAGS)) ||
-				(SET == dma_flag_get(Config->Dma, Config->Rx, SPI_DMA_ERRORS)) ||
-				(SET == dma_flag_get(Config->Dma, Config->Tx, SPI_DMA_ERRORS));
-		if(SET == dma_flag_get(Config->Dma, Config->Rx, DMA_FLAG_FTF))
-		{
-			dma_flag_clear(Config->Dma, Config->Rx, DMA_FLAG_FTF);
-			State->DmaDone |= SPI_DMA_RX_DONE;
-		}
-		if(SET == dma_flag_get(Config->Dma, Config->Tx, DMA_FLAG_FTF))
-		{
-			dma_flag_clear(Config->Dma, Config->Tx, DMA_FLAG_FTF);
-			State->DmaDone |= SPI_DMA_TX_DONE;
-		}
-		if(State->DmaError || ((SPI_DMA_RX_DONE | SPI_DMA_TX_DONE) == State->DmaDone))
-		{
-			State->DmaActive = false;
-			SPI_DisableDmaRequests(Config->Spi);
-			dma_interrupt_disable(Config->Dma, Config->Rx, SPI_DMA_IRQS);
-			dma_interrupt_disable(Config->Dma, Config->Tx, SPI_DMA_IRQS);
-			dma_interrupt_disable(Config->Dma, Config->Rx, DMA_INT_FEE);
-			dma_interrupt_disable(Config->Dma, Config->Tx, DMA_INT_FEE);
-			xSemaphoreGiveFromISR(State->Complete, &HigherPriorityTaskWoken);
-		}
-	}
-	portYIELD_FROM_ISR(HigherPriorityTaskWoken);
+    spi_bus_ctx_t *bus = &s_buses[Bus];
+    SPI_HandleTypeDef *hspi = bus->hal;
+
+    if (bus->dir == SPI_XFER_NONE)
+    {
+        return;
+    }
+
+    bool spi_err = (SET == spi_i2s_flag_get(bus->spi, SPI_ERROR_FLAGS));
+    bool dma_err = (SET == dma_flag_get(bus->dma, bus->rx_ch, SPI_DMA_ERRORS)) ||
+                   (SET == dma_flag_get(bus->dma, bus->tx_ch, SPI_DMA_ERRORS));
+
+    if (SET == dma_flag_get(bus->dma, bus->rx_ch, DMA_FLAG_FTF))
+    {
+        dma_flag_clear(bus->dma, bus->rx_ch, DMA_FLAG_FTF);
+        bus->dma_done |= SPI_DMA_RX_DONE;
+    }
+    if (SET == dma_flag_get(bus->dma, bus->tx_ch, DMA_FLAG_FTF))
+    {
+        dma_flag_clear(bus->dma, bus->tx_ch, DMA_FLAG_FTF);
+        bus->dma_done |= SPI_DMA_TX_DONE;
+    }
+
+    if (spi_err || dma_err)
+    {
+        spi_xfer_dir_t prev_dir = bus->dir;
+        (void)prev_dir;
+        stop_spi_dma_all(bus);
+        clear_spi_rx_and_ovr(bus->spi);
+
+        uint32_t err = dma_err ? HAL_SPI_ERROR_DMA : HAL_SPI_ERROR_NONE;
+        if (SET == spi_i2s_flag_get(bus->spi, SPI_FLAG_RXORERR)) { err |= HAL_SPI_ERROR_OVR; }
+        if (SET == spi_i2s_flag_get(bus->spi, SPI_FLAG_CONFERR)) { err |= HAL_SPI_ERROR_MODF; }
+        if (SET == spi_i2s_flag_get(bus->spi, SPI_FLAG_CRCERR))  { err |= HAL_SPI_ERROR_CRC; }
+        if (SET == spi_i2s_flag_get(bus->spi, SPI_FLAG_FERR))    { err |= HAL_SPI_ERROR_FRE; }
+
+        bus->dir = SPI_XFER_NONE;
+        hspi->ErrorCode = err;
+        hspi->State = HAL_SPI_STATE_READY;
+        HAL_SPI_ErrorCallback(hspi);
+        return;
+    }
+
+    if ((bus->dma_done & (SPI_DMA_RX_DONE | SPI_DMA_TX_DONE)) == (SPI_DMA_RX_DONE | SPI_DMA_TX_DONE))
+    {
+        /* 等待最后一位时钟从移位寄存器完全发出（TRANS 标志清零），再通知上层释放片选 */
+        while (SET == spi_i2s_flag_get(bus->spi, SPI_FLAG_TRANS))
+        {
+        }
+
+        spi_xfer_dir_t done_dir = bus->dir;
+        stop_spi_dma_all(bus);
+        bus->dir = SPI_XFER_NONE;
+        hspi->State = HAL_SPI_STATE_READY;
+
+        switch (done_dir)
+        {
+        case SPI_XFER_TX:
+            HAL_SPI_TxCpltCallback(hspi);
+            break;
+        case SPI_XFER_RX:
+            HAL_SPI_RxCpltCallback(hspi);
+            break;
+        case SPI_XFER_TX_RX:
+            HAL_SPI_TxRxCpltCallback(hspi);
+            break;
+        default:
+            break;
+        }
+    }
+}
+
+void HAL_SPI_IRQHandler(SPI_HandleTypeDef *hspi)
+{
+    if (hspi == &hspi1)
+    {
+        MX_SPI_IRQHandler(MX_SPI_BUS_0);
+    }
+    else if (hspi == &hspi2)
+    {
+        MX_SPI_IRQHandler(MX_SPI_BUS_1);
+    }
+    else if (hspi == &hspi3)
+    {
+        MX_SPI_IRQHandler(MX_SPI_BUS_2);
+    }
 }
